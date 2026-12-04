@@ -1,0 +1,42 @@
+# Einstellungen fuer dbus-n2k-dimmer.
+#
+# Diese Datei wird von service/run eingelesen und von install.sh nicht
+# angefasst - ein Update des Treibers ueberschreibt sie also nicht.
+#
+# Nach jeder Aenderung:  svc -t /service/dbus-n2k-dimmer
+
+# CAN-Schnittstelle, an der der Dimmer haengt.
+#   ip -br link | grep can
+CHANNEL=can8
+
+# Wunschadresse des Treibers auf dem NMEA-2000-Bus (0..251).
+# Bei einem Konflikt weicht er selbst auf die naechste freie aus.
+ADDRESS=200
+
+# Gruppenname im Switch-Panel. Gleiche Gruppe = eine gemeinsame Karte.
+GROUP="Beleuchtung"
+
+# In welcher Dienstklasse der Dimmer auf dem D-Bus erscheint.
+#
+#   switch  Nur com.victronenergy.switch. Erscheint im Switch-Panel der
+#           NEUEN Oberflaeche, aber in der Geraeteliste der KLASSISCHEN
+#           Oberflaeche gar nicht - deren Geraeteliste kennt die Klasse
+#           "switch" nicht.
+#   dcload  Ein einziger Dienst als com.victronenergy.dcload, der die
+#           Kanaele trotzdem mitfuehrt. Steht damit in beiden
+#           Geraetelisten. Ob die neue Oberflaeche die Kanaele auch an
+#           einer dcload anzeigt, ist nicht dokumentiert - probieren.
+#   both    Zwei Dienste: switch fuer die Bedienung, dcload fuer die
+#           Anzeige in der klassischen Oberflaeche. Sicher, aber der
+#           Dimmer erscheint zweimal in der Liste.
+#
+# Zu bedienen ist der Dimmer in der klassischen Oberflaeche in keinem
+# Fall - eine dcload hat in der Victron-API keine schreibbaren Pfade.
+SERVICE_CLASS=switch
+
+# Zusaetzliche Argumente:
+#   -d            ausfuehrliches Log
+#   --only 14     nur diese Quelladressen bedienen
+#   --write-name  /CustomName per 126208 in den Knoten schreiben
+#   --relay-channel C03C8C00FF400001:0  Hardware-Relais, nach NAME statt CAN-Adresse
+EXTRA=""

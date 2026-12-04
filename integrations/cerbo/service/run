@@ -1,0 +1,36 @@
+#!/bin/sh
+# daemontools startet dieses Skript und startet es neu, wenn es endet.
+# Also nicht defensiv programmieren: lieber sauber sterben und wieder
+# hochkommen, als halb funktionsfaehig weiterlaufen.
+exec 2>&1
+
+DIR=/data/dbus-n2k-dimmer
+
+# --- Voreinstellungen -------------------------------------------------
+# Nicht hier aendern, sondern in $DIR/config - die Datei ueberlebt ein
+# Update des Treibers.
+#
+# Welche CAN-Schnittstellen es gibt:  ip -br link | grep can
+CHANNEL=can0
+
+# Wunschadresse des Treibers auf dem NMEA-2000-Bus. Bei Konflikt weicht
+# er selbst aus, das hier ist nur der Startwert.
+ADDRESS=200
+
+# Gleicher Gruppenname = eine gemeinsame Karte im Switch-Panel.
+GROUP="Beleuchtung"
+
+# switch | dcload | both - siehe $DIR/config.
+SERVICE_CLASS=switch
+
+# Zusaetzliche Argumente, z. B. "--only 14" oder "-d" fuer mehr Log.
+EXTRA=""
+
+[ -f "$DIR/config" ] && . "$DIR/config"
+
+exec /usr/bin/python3 "$DIR/dbus_n2k_dimmer.py" \
+        --channel "$CHANNEL" \
+        --address "$ADDRESS" \
+        --group "$GROUP" \
+        --service-class "$SERVICE_CLASS" \
+        $EXTRA
