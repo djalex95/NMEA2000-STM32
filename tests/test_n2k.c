@@ -226,9 +226,60 @@ static void test_eeprom(void) {
     CHECK(io.write(io.context,13,in,270)); CHECK(io.read(io.context,13,out,270)); CHECK(!memcmp(in,out,270));
     CHECK(!io.write(io.context,500,in,13)); CHECK(!io.read(io.context,513,out,0));
 }
+static n2k_message seen; static unsigned seen_count;
+static void on_message(void *ctx, const n2k_message *m) { (void)ctx; seen=*m; ++seen_count; }
+static bool lists_pgn(const wire *w, unsigned from, uint8_t direction, uint32_t pgn) {
+    /* Reassemble the fast-packet 126464 reply for one direction from the wire. */
+    uint8_t buf[N2K_MAX_DATA]; unsigned len=0, expected=0;
+    for(unsigned i=from;i<w->count;i++) {
+        n2k_message d; n2k_decode_id(w->frames[i].id,&d); if(d.pgn!=N2K_PGN_LIST) continue;
+        const uint8_t *f=w->frames[i].data;
+        if((f[0]&31)==0) { len=0; expected=f[1]; memcpy(buf,f+2,6); len=6; }
+        else { memcpy(buf+len,f+1,7); len+=7; }
+        if(len>=expected && expected && buf[0]==direction) {
+            for(unsigned j=1;j+2<expected;j+=3)
+                if(((uint32_t)buf[j]|(uint32_t)buf[j+1]<<8|(uint32_t)buf[j+2]<<16)==pgn) return true;
+            return false;
+        }
+    }
+    CHECK(0); return false;
+}
+static void test_protocol_only(void) {
+    /* Bootloader profile: no channels, proprietary fast packet handled by the application. */
+    n2k_node n; wire w; memset(&w,0,sizeof w);
+    n2k_identity i=identity(5); i.channels=0; i.dimmable_mask=0; i.proprietary=true;
+    n2k_settings s=defaults(); n2k_callbacks cb={&w,send_frame,output,on_message,cancel_tx};
+    CHECK(n2k_init(&n,&i,&s,&cb,0)); ready(&n); n2k_poll(&n,5000);
+    for(unsigned k=0;k<w.count;k++) {
+        n2k_message d; n2k_decode_id(w.frames[k].id,&d);
+        CHECK(d.pgn!=N2K_PGN_LOAD && d.pgn!=N2K_PGN_SWITCH_STATUS);
+    }
+    uint8_t request[3]; little(request,N2K_PGN_LOAD,3); unsigned before=w.count;
+    single(&n,N2K_PGN_REQUEST,90,14,request,3,5010); n2k_poll(&n,5010);
+    CHECK(w.count==before+1); n2k_message d; n2k_decode_id(w.frames[before].id,&d); CHECK(d.pgn==N2K_PGN_ACK);
+    before=w.count; little(request,N2K_PGN_LIST,3);
+    single(&n,N2K_PGN_REQUEST,90,14,request,3,5020); n2k_poll(&n,5020);
+    CHECK(lists_pgn(&w,before,0,N2K_PGN_PROPRIETARY_FAST) && lists_pgn(&w,before,1,N2K_PGN_PROPRIETARY_A));
+    CHECK(!lists_pgn(&w,before,0,N2K_PGN_LOAD) && !lists_pgn(&w,before,1,N2K_PGN_SWITCH_CONTROL));
+    /* 126720 is reassembled and handed to the application, addressed only. */
+    uint8_t payload[142]; for(unsigned k=0;k<sizeof payload;k++) payload[k]=(uint8_t)(k*7);
+    seen_count=0; fp(&n,N2K_PGN_PROPRIETARY_FAST,90,14,payload,sizeof payload,3,5030);
+    CHECK(seen_count==1 && seen.pgn==N2K_PGN_PROPRIETARY_FAST && seen.len==142 && seen.dst==14 && seen.src==90);
+    CHECK(!memcmp(seen.data,payload,142));
+    fp(&n,N2K_PGN_PROPRIETARY_FAST,90,15,payload,sizeof payload,4,5040); CHECK(seen_count==1);
+    single(&n,N2K_PGN_PROPRIETARY_A,90,14,payload,8,5050);
+    CHECK(seen_count==2 && seen.pgn==N2K_PGN_PROPRIETARY_A && seen.len==8);
+    n2k_message m={0}; m.pgn=N2K_PGN_PROPRIETARY_FAST; m.dst=90; m.priority=6; m.len=26;
+    before=w.count; CHECK(n2k_send(&n,&m)); n2k_poll(&n,5060); CHECK(w.count==before+4);
+    n2k_decode_id(w.frames[before].id,&d); CHECK(d.pgn==N2K_PGN_PROPRIETARY_FAST && d.dst==90);
+    /* Without the flag the application PGNs are not advertised. */
+    n2k_node plain; wire pw; init(&plain,&pw,6); ready(&plain); before=pw.count;
+    single(&plain,N2K_PGN_REQUEST,90,14,request,3,300); n2k_poll(&plain,300);
+    CHECK(!lists_pgn(&pw,before,0,N2K_PGN_PROPRIETARY_FAST) && lists_pgn(&pw,before,0,N2K_PGN_LOAD));
+}
 int main(void) {
     CHECK(n2k_can_id(127500,3,14,255)==0x0DF20C0Eu);
     CHECK(n2k_can_id(59904,6,14,33)==0x18EA210Eu);
-    test_claim(); test_multiple_nodes(); test_requests(); test_commands(); test_transport(); test_storage(); test_eeprom();
+    test_claim(); test_multiple_nodes(); test_requests(); test_commands(); test_transport(); test_storage(); test_eeprom(); test_protocol_only();
     printf("PASS: %u checks; sizeof(n2k_node)=%zu\n",checks,sizeof(n2k_node)); return 0;
 }

@@ -18,6 +18,7 @@ extern "C" {
 #define N2K_PGN_REQUEST 59904u
 #define N2K_PGN_TP_DT 60160u
 #define N2K_PGN_TP_CM 60416u
+#define N2K_PGN_PROPRIETARY_A 61184u
 #define N2K_PGN_CLAIM 60928u
 #define N2K_PGN_COMMANDED_ADDRESS 65240u
 #define N2K_PGN_MEASUREMENT 65280u
@@ -29,6 +30,7 @@ extern "C" {
 #define N2K_PGN_LOAD 127500u
 #define N2K_PGN_SWITCH_STATUS 127501u
 #define N2K_PGN_SWITCH_CONTROL 127502u
+#define N2K_PGN_PROPRIETARY_FAST 126720u
 
 typedef struct { uint32_t id; uint8_t dlc; uint8_t data[8]; } n2k_frame;
 typedef struct {
@@ -61,10 +63,15 @@ typedef struct {
 typedef struct {
     uint32_t unique_number; /* 21 bits: provision uniquely within manufacturer */
     uint16_t manufacturer, product_code;
+    /* channels==0: protocol-only node (e.g. a bootloader) without 127500/127501/127502. */
     uint8_t device_class, device_function, industry, channels;
     uint32_t dimmable_mask;
     uint32_t heartbeat_ms, report_ms;
     char model[32], software[32], model_version[32], serial[32];
+    /* The application handles addressed proprietary PGNs 61184 (single frame) and
+     * 126720 (fast packet, always reassembled) in the message callback. When true,
+     * both are advertised in the 126464 PGN lists. */
+    bool proprietary;
 } n2k_identity;
 typedef enum { N2K_CLAIM_PENDING, N2K_CLAIM_WAIT, N2K_READY,
                N2K_CANNOT_CLAIM, N2K_DUPLICATE_NAME } n2k_state;

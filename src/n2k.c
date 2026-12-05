@@ -13,7 +13,7 @@ static void put(uint8_t *p, uint64_t v, unsigned bytes) {
 static bool pdu1(uint32_t pgn) { return ((pgn>>8)&255)<240; }
 static bool fast(uint32_t pgn) {
     return pgn==N2K_PGN_GROUP || pgn==N2K_PGN_PRODUCT ||
-           pgn==N2K_PGN_CONFIG || pgn==N2K_PGN_LIST;
+           pgn==N2K_PGN_CONFIG || pgn==N2K_PGN_LIST || pgn==N2K_PGN_PROPRIETARY_FAST;
 }
 uint32_t n2k_can_id(uint32_t pgn, uint8_t priority, uint8_t src, uint8_t dst) {
     uint32_t field=pdu1(pgn) ? (pgn&0x1FF00u)|dst : pgn&0x1FFFFu;
@@ -51,7 +51,7 @@ bool n2k_init(n2k_node *n, const n2k_identity *i, const n2k_settings *s,
               const n2k_callbacks *cb, uint32_t now) {
     if(!n || !i || !cb || !cb->send || !n2k_settings_valid(s) ||
        i->unique_number>0x1FFFFFu || i->manufacturer>2047 ||
-       i->device_class>127 || i->industry>7 || i->channels==0 || i->channels>N2K_CHANNELS ||
+       i->device_class>127 || i->industry>7 || i->channels>N2K_CHANNELS ||
        (i->dimmable_mask>>i->channels)!=0 ||
        (i->heartbeat_ms && (i->heartbeat_ms<1000 || i->heartbeat_ms>60000)) ||
        i->report_ms>60000) return false;
@@ -160,9 +160,19 @@ static void gf_ack(n2k_node *n, uint8_t dst, uint32_t pgn, uint8_t error,
 }
 static const uint32_t tx_pgns[]={N2K_PGN_ACK,N2K_PGN_CLAIM,N2K_PGN_GROUP,
     N2K_PGN_LIST,N2K_PGN_HEARTBEAT,N2K_PGN_PRODUCT,N2K_PGN_CONFIG,
-    N2K_PGN_LOAD,N2K_PGN_SWITCH_STATUS,N2K_PGN_MEASUREMENT};
+    N2K_PGN_LOAD,N2K_PGN_SWITCH_STATUS,N2K_PGN_MEASUREMENT,
+    N2K_PGN_PROPRIETARY_A,N2K_PGN_PROPRIETARY_FAST};
 static const uint32_t rx_pgns[]={N2K_PGN_REQUEST,N2K_PGN_CLAIM,N2K_PGN_COMMANDED_ADDRESS,
-    N2K_PGN_TP_CM,N2K_PGN_TP_DT,N2K_PGN_GROUP,N2K_PGN_SWITCH_CONTROL};
+    N2K_PGN_TP_CM,N2K_PGN_TP_DT,N2K_PGN_GROUP,N2K_PGN_SWITCH_CONTROL,
+    N2K_PGN_PROPRIETARY_A,N2K_PGN_PROPRIETARY_FAST};
+/* Only PGNs this node really sends/accepts: no channel PGNs without channels,
+ * proprietary PGNs only when the application declared that it handles them. */
+static bool listed(const n2k_node *n, uint32_t pgn) {
+    if(pgn==N2K_PGN_PROPRIETARY_A || pgn==N2K_PGN_PROPRIETARY_FAST) return n->identity.proprietary;
+    if(pgn==N2K_PGN_LOAD || pgn==N2K_PGN_SWITCH_STATUS || pgn==N2K_PGN_SWITCH_CONTROL ||
+       pgn==N2K_PGN_MEASUREMENT) return n->identity.channels!=0;
+    return true;
+}
 static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
     n2k_message m=message(pgn,dst,0);
     switch(pgn) {
@@ -191,13 +201,16 @@ static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
         for(unsigned direction=0;direction<2;direction++) {
             const uint32_t *list=direction ? rx_pgns : tx_pgns;
             size_t count=direction ? sizeof rx_pgns/sizeof *rx_pgns : sizeof tx_pgns/sizeof *tx_pgns;
-            m.data[0]=(uint8_t)direction; m.len=(uint16_t)(1+3*count);
-            for(size_t j=0;j<count;j++) put(m.data+1+3*j,list[j],3);
+            m.data[0]=(uint8_t)direction; m.len=1;
+            for(size_t j=0;j<count;j++) if(listed(n,list[j])) { put(m.data+m.len,list[j],3); m.len+=3; }
             if(!n2k_send(n,&m)) return false;
         }
         return true;
-    case N2K_PGN_LOAD: n->reports_pending|=channel_mask(n); return true;
+    case N2K_PGN_LOAD:
+        if(!n->identity.channels) return false;
+        n->reports_pending|=channel_mask(n); return true;
     case N2K_PGN_SWITCH_STATUS:
+        if(!n->identity.channels) return false;
         m.len=8; m.priority=3; memset(m.data,255,8); m.data[0]=n->settings.bank_instance;
         for(unsigned ch=0;ch<n->identity.channels;ch++) {
             unsigned shift=(ch%4)*2; m.data[1+ch/4]&=(uint8_t)~(3u<<shift);
@@ -394,7 +407,7 @@ void n2k_poll(n2k_node *n, uint32_t now) {
     if(n->state==N2K_CLAIM_WAIT && (uint32_t)(now-n->claim_time)>=250) {
         n->state=N2K_READY; n->heartbeat_time=now; n->report_time=now;
         n->reports_pending=channel_mask(n);
-        n->switch_pending=true;
+        n->switch_pending=n->identity.channels!=0;
         if(n->settings.address!=n->address) { n->settings.address=n->address; dirty(n); }
         /* Persist the initial defaults too, once a valid address is established. */
         if(n->revision==0) dirty(n);

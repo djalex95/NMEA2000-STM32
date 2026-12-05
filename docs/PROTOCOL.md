@@ -21,6 +21,12 @@ source. Directed incoming traffic for another node is discarded.
 | 127501 | TX | Binary switch-bank state, on change and request |
 | 127502 | RX | Binary switch-bank control for configured bank instance |
 | 65280 | TX | Optional application-provided current and voltage |
+| 61184 | TX/RX via callback | Addressed Proprietary A, single frame; handled by the application |
+| 126720 | TX/RX via callback | Addressed proprietary fast packet, always reassembled; handled by the application |
+
+61184/126720 appear in the 126464 lists only when `identity.proprietary` is set.
+A node with `identity.channels == 0` is a protocol-only node (e.g. a bootloader):
+it neither sends nor advertises 127500/127501/65280 and ignores 127502.
 
 ## Load controller commands
 
