@@ -62,7 +62,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.4"
+VERSION = "1.5"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -166,6 +166,9 @@ class DimmerNode(object):
         self.last_seen = time.monotonic()
         self.service = None
         self.discovered_at = time.monotonic()
+        self._private_pending = {}
+        self._private_seq = 0
+        self._private_poll_at = 0.0
         self._pending = {}              # was wir gerade befohlen haben
         self.product_name = "NMEA 2000 Dimmer"
         self.firmware = "?"
@@ -368,6 +371,12 @@ class DimmerNode(object):
         s.add_path(p + "Dimming", 0, writeable=True, valuetype=int,
                    gettextcallback=lambda _p, v: "%d%%" % v,
                    onchangecallback=self._on_write)
+
+        # Firmware-specific actions: not automatically rendered by the stock GX GUI.
+        s.add_path(p + "Settings/ResetFault", 0, writeable=True, valuetype=int,
+                   onchangecallback=self._on_reset_fault)
+        s.add_path(p + "ResetFaultResult", None)
+        s.add_path(p + "Faults", None)
 
         # Messwerte. Solange nichts hereinkommt, bleiben sie leer statt
         # eine Null anzuzeigen, die es so nicht gibt.
@@ -625,6 +634,71 @@ class DimmerNode(object):
                   self.src, cid, state, duty, "ok" if ok else "Fehler")
         return ok
 
+    def _private_supported(self):
+        return self.product_name == "CAN LED Dimmer" and self.firmware.startswith("0.2.")
+
+    def _send_private(self, cid, op):
+        if not self._private_supported() or not self.iface.claimed or cid not in self.channels:
+            return False
+        self._private_seq = (self._private_seq + 1) & 255
+        vendor = ((self.name64 >> 21) & 2047) | 0x1800 | (((self.name64 >> 60) & 7) << 13)
+        payload = vendor.to_bytes(2, "little") + bytes([1, op, cid, self._private_seq, 0, 0])
+        if not self.iface.send(61184, payload, priority=6, dst=self.src):
+            return False
+        self._private_pending[cid] = (op, self._private_seq, time.monotonic())
+        return True
+
+    def _on_reset_fault(self, path, value):
+        try:
+            cid = int(path.split("/")[2])
+            if int(value) != 1 or cid not in self.channels:
+                return False
+        except (ValueError, TypeError, IndexError):
+            return False
+        pending = self._private_pending.get(cid)
+        if pending and pending[0] == 1:
+            return False
+        if not self._send_private(cid, 1):
+            return False
+        self.service["/SwitchableOutput/%d/ResetFaultResult" % cid] = None
+        return True  # Pending action, not an assertion that the fault was cleared.
+
+    def on_private_reply(self, payload):
+        if len(payload) != 8 or not self._private_supported():
+            return
+        vendor = ((self.name64 >> 21) & 2047) | 0x1800 | (((self.name64 >> 60) & 7) << 13)
+        if int.from_bytes(payload[:2], "little") != vendor or payload[2] != 1:
+            return
+        cid = payload[4]
+        pending = self._private_pending.get(cid)
+        if not pending or payload[3] != (pending[0] | 128) or payload[5] != pending[1] or payload[6] > 4:
+            return
+        self._private_pending.pop(cid)
+        if self.service is None or cid not in self.channels:
+            return
+        p = "/SwitchableOutput/%d/" % cid
+        self.service[p + "Faults"] = payload[7]
+        if pending[0] == 1:
+            self.service[p + "Settings/ResetFault"] = 0
+            self.service[p + "ResetFaultResult"] = payload[6]
+
+    def private_tick(self, now):
+        if self.service is None:
+            return
+        for cid, (op, seq, started) in list(self._private_pending.items()):
+            if now - started >= 3.0:
+                self._private_pending.pop(cid)
+                p = "/SwitchableOutput/%d/" % cid
+                self.service[p + "Faults"] = None
+                if op == 1:
+                    self.service[p + "Settings/ResetFault"] = 0
+                    self.service[p + "ResetFaultResult"] = -1
+        if self._private_supported() and now - self._private_poll_at >= 2.0:
+            self._private_poll_at = now
+            for cid in self.channels:
+                if cid not in self._private_pending:
+                    self._send_private(cid, 3)
+
     def _on_setting(self, path, value):
         """Reine GX-Einstellung: nicht zum Knoten schicken, aber merken."""
         key = self._skeys.get(path)
@@ -715,6 +789,7 @@ class DimmerNode(object):
         self._store("energy", round(self.energy_kwh, 4))
         self.service = None
         self.dc_service = None
+        self._private_pending.clear()
         # Verbindungen mit schliessen, sonst sammeln sich Sockets an,
         # solange Knoten kommen und gehen.
         close_bus(self._svc_bus)
@@ -769,6 +844,7 @@ class Driver(object):
                     node.finish_discovery()
                 elif not node.discovering:
                     node.integrate_energy(now)
+                    node.private_tick(now)
             except Exception:
                 log.exception("Fehler bei Knoten %016X", node.name64)
 
@@ -841,7 +917,10 @@ class Driver(object):
             return
         node = self.nodes[name64]
 
-        if pgn == n2k.PGN_LOAD_MEASUREMENT:
+        if pgn == 61184:
+            if dst == self.iface.address:
+                node.on_private_reply(payload)
+        elif pgn == n2k.PGN_LOAD_MEASUREMENT:
             d = n2k.decode_load_measurement(payload)
             if d:
                 node.on_measurement(d)

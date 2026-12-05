@@ -385,3 +385,18 @@ das Carling/Maretron-Referenzframe `ff 0b 02 00 00 64 00 00`.
   müssen dasselbe Layout benutzen; ein fremdes Gerät versteht es nicht.
 * Getestet gegen den STM32-Knoten dieses Projekts. Andere Hersteller können
   die Parameterindizes von 126208 anders belegen.
+
+
+## Firmware 0.2: bestaetigter Fehlerreset (Treiber 1.5)
+
+Fuer Modell `CAN LED Dimmer`, Software `0.2.*`, gibt es zusaetzlich je Kanal
+`/SwitchableOutput/<cid>/Settings/ResetFault` (1 schreiben), `ResetFaultResult`
+(None pending/unbekannt, 0..4 Firmwareergebnis, -1 Timeout) und `Faults`.
+Der Treiber fragt Fehler alle 2 s ab; Reset erfolgt ausschliesslich explizit,
+mit adressiertem PGN 61184 Schema 1 und passendem Antwort-Token. Keine automatischen
+Reset-Retries. Reset schaltet den Kanal nicht ein. Der Trigger wird nach Antwort
+oder 3-s-Timeout wieder 0. Diese D-Bus-Erweiterung erzeugt noch keinen sichtbaren
+Knopf in der unveraenderten GX-GUI; Oberflaechenintegration und Hardwaretest stehen aus.
+Das vollstaendige Wire-Format steht im Companion-Projekt
+`LED_DIMMER_FW/docs/CAN_INTEGRATION.md`. Nicht mit einem standardisierten NMEA-Reset
+oder einem funktionierenden Update-Bootloader verwechseln.

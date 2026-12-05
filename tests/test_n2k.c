@@ -76,6 +76,15 @@ static void test_claim(void) {
     little(name,n.name,8); single(&n,N2K_PGN_CLAIM,44,255,name,8,2500);
     CHECK(n.state==N2K_DUPLICATE_NAME && n.address==254);
     init(&n,&w,20); n2k_poll(&n,UINT32_MAX-100); n2k_poll(&n,149); CHECK(n.state==N2K_READY);
+    /* Winning a contention only re-announces: stay READY, keep queued frames. */
+    init(&n,&w,20); ready(&n); w.blocked=true; uint8_t hb[3]; little(hb,N2K_PGN_HEARTBEAT,3);
+    single(&n,N2K_PGN_REQUEST,90,14,hb,3,300); uint16_t queued=n.tx_count; CHECK(queued>0);
+    little(name,n.name+1,8); single(&n,N2K_PGN_CLAIM,14,255,name,8,301);
+    CHECK(n.state==N2K_READY && n.address==14 && n.tx_count==queued && !n.claim_sent && !n.cancel_pending);
+    w.blocked=false; w.count=0; n2k_poll(&n,302);
+    CHECK(w.count==1u+queued && n2k_can_id(N2K_PGN_CLAIM,6,14,255)==w.frames[0].id && n.tx_count==0);
+    /* A transport restart forgets learned occupants. */
+    CHECK(n.occupied[14/8]&(1u<<(14%8))); n2k_restart_claim(&n); CHECK(!n.occupied[14/8]);
     init(&n,&w,20); memset(n.occupied,255,sizeof n.occupied); little(name,n.name-1,8);
     single(&n,N2K_PGN_CLAIM,14,255,name,8,0); CHECK(n.state==N2K_CANNOT_CLAIM);
     n2k_poll(&n,0); CHECK((w.frames[0].id&255)==254);

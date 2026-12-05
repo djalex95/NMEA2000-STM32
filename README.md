@@ -92,11 +92,12 @@ instances. Truncating a 96-bit STM32 UID to 21 bits does **not** guarantee uniqu
 NAMEs. Production provisioning must avoid duplicate manufacturer/unique-number
 pairs. No manufacturer number is hardcoded into the core.
 
-The EEPROM format reserves **all 512 bytes** of the M24C04 for this library.
-Stored: successful address, device/system/bank instances and two descriptions
-(64 bytes each). Output on/off and brightness are intentionally volatile; the
-board owns its power-on policy. Firmware defaults do not overwrite existing
-settings on an ordinary firmware update; use `n2k_configure` for explicit changes.
+The **legacy standalone EEPROM backend** reserves all 512 bytes of the M24C04.
+It remains available for compatibility. Applications sharing the EEPROM with
+other settings should instead use `n2k_persistence.h`: a schema-versioned logical
+settings codec and revision snapshot, without physical storage ownership.
+See [shared storage integration](docs/SHARED_STORAGE.md). Do not run both writers
+on the same EEPROM. Output on/off and brightness remain application-owned.
 
 ## Cerbo GX
 

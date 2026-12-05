@@ -125,6 +125,18 @@ bool n2k_set_output(n2k_node *n, uint8_t ch, bool on, uint8_t duty) {
     n->on[ch]=on; n->duty[ch]=duty; n->reports_pending|=1u<<ch;
     n->switch_pending=true; return true;
 }
+bool n2k_observe_output(n2k_node *n, uint8_t ch, bool on, uint8_t duty) {
+    if(!n || ch>=n->identity.channels || duty>100) return false;
+    if(n->on[ch]!=on || n->duty[ch]!=duty) {
+        n->on[ch]=on; n->duty[ch]=duty;
+        n->reports_pending|=1u<<ch; n->switch_pending=true;
+    }
+    return true;
+}
+void n2k_restart_claim(n2k_node *n) {
+    /* Transport restart: forget learned occupants, they are re-learned from claims. */
+    if(n) { memset(n->occupied,0,sizeof n->occupied); start_claim(n,n->settings.address); }
+}
 bool n2k_send_measurement(n2k_node *n, uint8_t ch, uint16_t ma, uint16_t cv) {
     if(ch>=n->identity.channels) return false;
     n2k_message m=message(N2K_PGN_MEASUREMENT,N2K_GLOBAL,8);
@@ -265,7 +277,8 @@ static void dispatch(n2k_node *n, const n2k_message *m) {
         }
         if(m->src!=n->address || n->address>N2K_MAX_ADDRESS) return;
         ++n->stats.conflicts;
-        if(other>n->name) { start_claim(n,n->address); return; }
+        /* We win: only re-announce our claim. Stay READY and keep queued frames. */
+        if(other>n->name) { n->claim_sent=false; return; }
         for(unsigned step=1;step<=252;step++) {
             uint8_t candidate=(uint8_t)((n->address+step)%252);
             if(!(n->occupied[candidate/8]&(1u<<(candidate%8)))) { start_claim(n,candidate); return; }

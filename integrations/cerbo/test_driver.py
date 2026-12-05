@@ -762,6 +762,45 @@ eq(svc.gui_write("/SwitchableOutput/0/Dimming", 50), 2, "Dimmwert fuer Relais ab
 eq(svc.gui_write("/SwitchableOutput/0/Settings/Type", 2), 2, "Relais kann kein PWM-Typ werden")
 eq(drv.parse_relay_channel("C03C8C00FF400001:2"), (0xC03C8C00FF400001, 2), "NAME/Kanal Parser")
 
+section("Firmware fault reset")
+d = build_driver()
+feed(d, n2k.PGN_ISO_ADDRESS_CLAIM, 14, CLAIM, prio=6)
+feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([255, 0, 0, 0, 0, 50, 0, 0]))
+finish(d)
+node = d.nodes[NODE_NAME]
+svc = node.service
+path = "/SwitchableOutput/0/Settings/ResetFault"
+eq(svc.gui_write(path, 1), 2, "Unknown device does not receive private reset")
+node.product_name = "CAN LED Dimmer"
+node.firmware = "0.2.0-dev"
+d.iface.sock.sent = []
+eq(svc.gui_write(path, 1), 0, "Reset accepted as pending")
+eq(svc["/SwitchableOutput/0/ResetFaultResult"], None, "No optimistic success")
+eq(svc["/SwitchableOutput/0/State"], 0, "Reset does not turn output on")
+messages = sent_messages(d.iface.sock)
+private = [m for m in messages if m[0] == 61184]
+check(len(private) == 1, "One directed reset request")
+request = private[0][4]
+eq(request[3], 1, "Reset opcode")
+reply = bytearray(request)
+reply[3] = 0x81
+reply[6] = 0
+reply[7] = 0
+wrong = bytearray(reply)
+wrong[5] ^= 1
+feed(d, 61184, 14, wrong, dst=d.iface.address)
+eq(svc[path], 1, "Wrong token ignored")
+feed(d, 61184, 14, reply, dst=255)
+eq(svc[path], 1, "Broadcast reply ignored")
+feed(d, 61184, 14, reply, dst=d.iface.address)
+eq(svc[path], 0, "Confirmed reset action clears trigger")
+eq(svc["/SwitchableOutput/0/ResetFaultResult"], 0, "Only reply confirms success")
+eq(svc["/SwitchableOutput/0/Faults"], 0, "Confirmed fault bits")
+eq(svc.gui_write(path, 1), 0, "Second explicit reset")
+node.private_tick(node._private_pending[0][2] + 4.0)
+eq(svc["/SwitchableOutput/0/ResetFaultResult"], -1, "Missing ACK gives timeout")
+eq(svc[path], 0, "Timeout clears trigger")
+
 print("\n" + "-" * 40)
 print("%d Pruefungen, %d Fehler" % (checks, fails))
 sys.exit(1 if fails else 0)

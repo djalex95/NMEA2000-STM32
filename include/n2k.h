@@ -110,6 +110,10 @@ bool n2k_send(n2k_node *, const n2k_message *);
 bool n2k_set_address(n2k_node *, uint8_t);
 bool n2k_configure(n2k_node *, const n2k_settings *);
 bool n2k_set_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
+/* Publish observed hardware state without invoking the output callback. */
+bool n2k_observe_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
+/* Drop stale protocol traffic and reclaim after a transport restart. */
+void n2k_restart_claim(n2k_node *);
 bool n2k_send_measurement(n2k_node *, uint8_t channel, uint16_t milliamps,
                          uint16_t centivolts);
 void n2k_settings_saved(n2k_node *, uint32_t revision);
