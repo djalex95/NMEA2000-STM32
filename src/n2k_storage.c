@@ -1,3 +1,7 @@
+/**
+ * @file n2k_storage.c
+ * @brief Two-slot settings store with CRC and generation counter (see n2k_storage.h).
+ */
 #include "n2k_storage.h"
 #include <string.h>
 

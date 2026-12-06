@@ -1,3 +1,7 @@
+/**
+ * @file n2k.c
+ * @brief NMEA 2000 node implementation (see n2k.h).
+ */
 #include "n2k.h"
 #include <string.h>
 

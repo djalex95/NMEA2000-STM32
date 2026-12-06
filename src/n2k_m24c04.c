@@ -1,3 +1,7 @@
+/**
+ * @file n2k_m24c04.c
+ * @brief M24C04 EEPROM adapter (see n2k_m24c04.h).
+ */
 #include "n2k_m24c04.h"
 static bool valid(const n2k_m24c04 *e, uint16_t offset, size_t count) {
     return e && e->base_address>=0x50 && e->base_address<=0x56 &&

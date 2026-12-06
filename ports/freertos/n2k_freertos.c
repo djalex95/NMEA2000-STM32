@@ -1,3 +1,7 @@
+/**
+ * @file n2k_freertos.c
+ * @brief FreeRTOS runtime (see n2k_freertos.h).
+ */
 #include "n2k_freertos.h"
 #include <string.h>
 bool n2k_freertos_init(n2k_freertos *r, n2k_node *n, const n2k_storage *s, uint32_t (*ms)(void)) {

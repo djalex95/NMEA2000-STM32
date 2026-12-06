@@ -1,3 +1,7 @@
+/**
+ * @file n2k_persistence.c
+ * @brief Settings encoding for application-owned storage (see n2k_persistence.h).
+ */
 #include "n2k_persistence.h"
 #include <string.h>
 bool n2k_settings_encode(const n2k_settings *s,uint8_t *p,size_t cap) {

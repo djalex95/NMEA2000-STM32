@@ -1,3 +1,7 @@
+/**
+ * @file n2k_stm32_hal2.c
+ * @brief STM32C5 HAL2 CAN/EEPROM adapter (see n2k_stm32_hal2.h).
+ */
 #include "n2k_stm32_hal2.h"
 #include <string.h>
 bool n2k_hal2_cancel(void *ctx) {

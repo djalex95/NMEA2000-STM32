@@ -1,3 +1,7 @@
+/**
+ * @file n2k_stm32_hal1.c
+ * @brief Classic STM32 HAL CAN adapter (see n2k_stm32_hal1.h).
+ */
 #include "n2k_stm32_hal1.h"
 #include <string.h>
 #ifdef N2K_HAL1_FDCAN

@@ -1,3 +1,14 @@
+/**
+ * @file n2k.h
+ * @brief Portable NMEA 2000 node: address claim, fast packet, product information,
+ *        binary switch / load control (127500..127502), group function and
+ *        addressed proprietary PGNs.
+ *
+ * The node is plain C without dynamic memory or OS dependency. The owner task
+ * feeds received frames (n2k_receive), calls n2k_poll periodically and sends
+ * through the n2k_callbacks::send callback. All functions must be called from
+ * one owner context; none is ISR-safe.
+ */
 #ifndef N2K_H
 #define N2K_H
 #include <stdbool.h>
@@ -7,13 +18,22 @@
 extern "C" {
 #endif
 
+/** @brief Maximum payload of a fast-packet message in bytes. */
 #define N2K_MAX_DATA 223u
+/** @brief Maximum number of switch/load channels per node. */
 #define N2K_CHANNELS 28u
+/** @brief Size of the transmit frame queue. */
 #define N2K_TX_FRAMES 128u
+/** @brief Concurrent fast-packet / BAM reassembly sessions. */
 #define N2K_RX_SESSIONS 8u
+/** @brief Global (broadcast) destination address. */
 #define N2K_GLOBAL 255u
+/** @brief Null address (cannot claim). */
 #define N2K_NULL 254u
+/** @brief Highest claimable source address. */
 #define N2K_MAX_ADDRESS 251u
+/** @name PGNs handled by the node
+ *  @{ */
 #define N2K_PGN_ACK 59392u
 #define N2K_PGN_REQUEST 59904u
 #define N2K_PGN_TP_DT 60160u
@@ -32,18 +52,25 @@ extern "C" {
 #define N2K_PGN_SWITCH_CONTROL 127502u
 #define N2K_PGN_PROPRIETARY_FAST 126720u
 
+/** @} */
+
+/** @brief One classic CAN frame: 29-bit extended id, length, data. */
 typedef struct { uint32_t id; uint8_t dlc; uint8_t data[8]; } n2k_frame;
+/** @brief A complete (reassembled) message with PGN, addresses and payload. */
 typedef struct {
     uint32_t pgn;
     uint8_t src, dst, priority;
     uint16_t len;
     uint8_t data[N2K_MAX_DATA];
 } n2k_message;
-/* Return true only when the hardware/driver accepted ownership of the frame.
+/** @brief Sends one frame. Return true only when the hardware/driver accepted ownership of the frame.
  * Queue implementations must preserve order. No callback may re-enter the node. */
 typedef bool (*n2k_send_fn)(void *, const n2k_frame *);
+/** @brief Switches a channel in hardware; false if the hardware refused (counted in stats). */
 typedef bool (*n2k_output_fn)(void *, uint8_t channel, bool on, uint8_t duty);
+/** @brief Receives messages the node does not handle itself (e.g. proprietary PGNs). */
 typedef void (*n2k_message_fn)(void *, const n2k_message *);
+/** @brief Callbacks of a node; context is passed as first argument to each. */
 typedef struct {
     void *context;
     n2k_send_fn send;
@@ -54,12 +81,13 @@ typedef struct {
     bool (*cancel_tx)(void *);
 } n2k_callbacks;
 
-/* Runtime settings, encoded explicitly for storage (never persist a C struct).
+/** @brief Runtime settings, encoded explicitly for storage (never persist a C struct).
  * unique number/manufacturer belong to the immutable provisioning identity. */
 typedef struct {
     uint8_t address, device_instance, system_instance, bank_instance;
     char description1[65], description2[65];
 } n2k_settings;
+/** @brief Immutable identity of the device (NAME fields, product information, channels). */
 typedef struct {
     uint32_t unique_number; /* 21 bits: provision uniquely within manufacturer */
     uint16_t manufacturer, product_code;
@@ -73,8 +101,10 @@ typedef struct {
      * both are advertised in the 126464 PGN lists. */
     bool proprietary;
 } n2k_identity;
+/** @brief Address claim state (READY: address owned, application traffic allowed). */
 typedef enum { N2K_CLAIM_PENDING, N2K_CLAIM_WAIT, N2K_READY,
                N2K_CANNOT_CLAIM, N2K_DUPLICATE_NAME } n2k_state;
+/** @brief Internal fast-packet / BAM reassembly session. */
 typedef struct {
     bool active;
     uint32_t pgn, time;
@@ -82,9 +112,11 @@ typedef struct {
     uint16_t expected, used;
     uint8_t data[N2K_MAX_DATA];
 } n2k_reassembly;
+/** @brief Error counters of a node (never reset by the library). */
 typedef struct {
     uint32_t malformed, rx_timeouts, tx_full, conflicts, output_errors;
 } n2k_statistics;
+/** @brief Node state; treat as opaque, use the functions below. */
 typedef struct {
     n2k_identity identity;
     n2k_settings settings;
@@ -104,25 +136,52 @@ typedef struct {
     n2k_statistics stats;
 } n2k_node;
 
+/** @brief Builds a 29-bit CAN id; for PDU1 PGNs @p dst goes into the PS field. */
 uint32_t n2k_can_id(uint32_t pgn, uint8_t priority, uint8_t src, uint8_t dst);
+/** @brief Fills pgn, src, dst and priority of @p message from a CAN id (dst = N2K_GLOBAL for PDU2). */
 void n2k_decode_id(uint32_t id, n2k_message *message);
+/** @brief Computes the 64-bit NAME from identity and instance settings. */
 uint64_t n2k_name(const n2k_identity *, const n2k_settings *);
+/** @brief True if address, system instance and description strings are in range. */
 bool n2k_settings_valid(const n2k_settings *);
+/**
+ * @brief Initialises a node and starts claiming the address from @p settings.
+ * @return false for invalid identity, settings or a missing send callback.
+ */
 bool n2k_init(n2k_node *, const n2k_identity *, const n2k_settings *,
               const n2k_callbacks *, uint32_t now_ms);
 /* All node operations are single-owner task/main-loop functions, NOT ISR-safe. */
+/** @brief Processes one received CAN frame (filters, reassembles, answers, dispatches). */
 void n2k_receive(n2k_node *, const n2k_frame *, uint32_t now_ms);
+/**
+ * @brief Periodic work: address claim timing, heartbeat, load/switch reports and
+ *        draining the transmit queue through n2k_callbacks::send.
+ */
 void n2k_poll(n2k_node *, uint32_t now_ms);
+/**
+ * @brief Queues an application message; fast-packet PGNs are split automatically.
+ * @return false if the node is not READY, the message is invalid or the queue is full.
+ */
 bool n2k_send(n2k_node *, const n2k_message *);
+/** @brief Claims a new source address (restarts the address claim). */
 bool n2k_set_address(n2k_node *, uint8_t);
+/**
+ * @brief Applies new settings (instances, descriptions, address).
+ *
+ * Marks the settings dirty for persistence; a changed address or NAME restarts
+ * the address claim.
+ */
 bool n2k_configure(n2k_node *, const n2k_settings *);
+/** @brief Switches a channel through n2k_callbacks::output and reports the new state. */
 bool n2k_set_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
-/* Publish observed hardware state without invoking the output callback. */
+/** @brief Publishes observed hardware state without invoking the output callback. */
 bool n2k_observe_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
-/* Drop stale protocol traffic and reclaim after a transport restart. */
+/** @brief Drops stale protocol traffic and reclaims the address after a transport restart (e.g. bus-off). */
 void n2k_restart_claim(n2k_node *);
+/** @brief Sends current (mA) and voltage (10 mV) of a channel on proprietary PGN 65280. */
 bool n2k_send_measurement(n2k_node *, uint8_t channel, uint16_t milliamps,
                          uint16_t centivolts);
+/** @brief Confirms that settings with @p revision were stored; clears the dirty flag if still current. */
 void n2k_settings_saved(n2k_node *, uint32_t revision);
 #ifdef __cplusplus
 }
