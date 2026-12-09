@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(NMEA2000_STM32 VERSION 0.1.0 LANGUAGES C)
+project(NMEA2000_STM32 VERSION 0.2.0 LANGUAGES C)
 add_library(n2k STATIC src/n2k.c src/n2k_persistence.c src/n2k_storage.c src/n2k_m24c04.c)
 target_include_directories(n2k PUBLIC include)
 target_compile_features(n2k PUBLIC c_std_11)

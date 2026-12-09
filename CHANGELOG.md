@@ -1,11 +1,16 @@
 # Changelog
 
-## Unreleased — 2026-12-05
+## Unreleased
 
+## 0.2.0 — 2026-12-09
+
+- Shared storage service `n2k_persistence` (EEPROM/flash) with documentation;
+  Cerbo driver and tests updated accordingly.
 - Addressed proprietary PGNs: 126720 is reassembled as fast packet and, like 61184,
   delivered to the message callback; `identity.proprietary` advertises both in 126464.
 - Protocol-only nodes (`identity.channels == 0`, e.g. the dimmer bootloader): no
   127500/127501/65280 reports, channel PGNs not advertised.
+- Doxygen documentation of the public API and the ports.
 
 ## 0.1.0 development baseline — 2026-12-04
 
