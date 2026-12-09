@@ -1,9 +1,8 @@
-# Joint development with NMEA2000-STM32
+# Development notes for the Cerbo bridge
 
-This directory is an evolving copy of the user's Cerbo prototype. The original
-README/INSTALL describe that prototype and do not establish compatibility with
-every Venus OS/GUIv2 release. Test on the intended Cerbo before installation.
-No live Cerbo was modified as part of this initial implementation.
+This directory started from an earlier Cerbo prototype and evolves together with
+the library. README/INSTALL do not establish compatibility with every Venus
+OS/GUIv2 release. Test on the intended Cerbo before installation.
 
 When using the installer, copy this directory as `/data/dbus-n2k-dimmer` on
 the GX (not `/data/cerbo`). For example, from the repository root:

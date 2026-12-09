@@ -1,11 +1,12 @@
 # NMEA2000-STM32
 
-Portable C11 library for STM32 LED dimmers and relay cards, with a jointly
-developed Cerbo GX / Venus OS D-Bus bridge. MIT licensed.
+Portable C11 NMEA 2000 library for STM32-based CAN nodes such as load
+controllers (dimmers) and switch banks (relays), with a Cerbo GX / Venus OS
+D-Bus bridge. MIT licensed.
 
-**Status: 0.1.0 development baseline.** Host-tested and compile-checked against
+**Status: 0.2.0 development release.** Host-tested and compile-checked against
 STM32C552 HAL2, STM32F767 bxCAN HAL1 and STM32G0B1 FDCAN HAL1. Not yet validated
-on the target boards or a live Cerbo GX; not a certified NMEA 2000 stack.
+on real hardware or a live Cerbo GX; not a certified NMEA 2000 stack.
 
 The protocol core has no HAL, RTOS, heap allocation or global singleton. Each
 `n2k_node` owns its buffers and state. Applications may use a main loop or the
@@ -119,22 +120,22 @@ See [bridge development notes](integrations/cerbo/DEVELOPMENT.md).
 
 The initial interoperability profile uses **127500 + 126208** for dimming and
 **127501/127502** for switch banks. Experimental Lighting Zone PGN 130561 from
-the NUCLEO draft is **not implemented or advertised** in this baseline; its field
+an earlier prototype is **not implemented or advertised**; its field
 interpretation needs an independently verified reference before inclusion.
 General ISO-TP RTS/CTS, all Group Function variants, remote instance writes and
 arbitrary vendor PGNs are not implemented. See the exact
 [protocol contract](docs/PROTOCOL.md).
 
-Next board work: connect real PWM/relay and current/voltage callbacks, confirm
+Open integration work per board: connect real PWM/relay and current/voltage callbacks, confirm
 EEPROM straps/WP and ownership, and test simultaneous startup, hot-plug, bus-off,
 power interruption and Cerbo GUIv2 control on physical hardware. Bus-off recovery
 and actual transmit-completion timing remain board responsibilities.
 
 ## Sources
 
-The C implementation was developed for this repository, informed by the user's
-NUCLEO/Cerbo prototypes. The Cerbo directory starts from the user's draft and is
-maintained here alongside the firmware protocol. See [provenance](docs/PROVENANCE.md).
+The C implementation was written for this repository, informed by earlier
+prototypes. The Cerbo bridge started from an earlier draft and is maintained
+here alongside the protocol. See [provenance](docs/PROVENANCE.md).
 
 - [NMEA2000 reference implementation documentation](https://ttlappalainen.github.io/NMEA2000/)
 - [ST M24C04 datasheet](https://www.st.com/resource/en/datasheet/m24c04-w.pdf)

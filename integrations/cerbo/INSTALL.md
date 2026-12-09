@@ -1,7 +1,8 @@
 # Saubere Installation auf dem Cerbo
 
 Kurzfassung für den Neuanfang: erst alles Alte weg, dann frisch aufsetzen.
-Die IP unten ist deine (`<gx-ip>`), die Schnittstelle `can8`.
+Ersetze `<gx-ip>` durch die IP des GX-Geräts. Die CAN-Schnittstelle ist im Beispiel `can8`.
+`dbus-n2k-dimmer` ist eine Kopie des Ordners `integrations/cerbo`.
 
 ---
 
@@ -11,7 +12,7 @@ Die IP unten ist deine (`<gx-ip>`), die Schnittstelle `can8`.
 also erst hochladen. Auf deinem PC:
 
 ```powershell
-cd C:\Users\a_hae\Documents\Firmware\dbus-n2k-dimmer
+cd <pfad>\dbus-n2k-dimmer
 scp uninstall.sh root@<gx-ip>:/data/dbus-n2k-dimmer/
 ```
 
@@ -60,7 +61,7 @@ Dann die SSH-Sitzung beenden.
 Auf deinem PC:
 
 ```powershell
-cd C:\Users\a_hae\Documents\Firmware
+cd <pfad>
 scp -r dbus-n2k-dimmer root@<gx-ip>:/data/
 ```
 

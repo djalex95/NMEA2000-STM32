@@ -1,10 +1,10 @@
 # Anforderung: entkoppelte Persistenz über einen anwendungsseitigen Storage-Dienst
 
-Stand 04.12.2026. Auftrag für die Weiterentwicklung von NMEA2000-STM32, noch keine Implementierung. Bezugsstand: 13cd33cf8ec7542585aaf495f9f582a899739f8a.
+Stand 04.12.2026, Bezugsstand v0.1.0. Umgesetzt in v0.2.0, siehe [SHARED_STORAGE.md](SHARED_STORAGE.md).
 
 ## Ziel
 
-Die Firmware betreibt genau einen EEPROM-/Storage-Dienst als FreeRTOS-Task. Dieser besitzt das M24C04, dessen Adressraum, Schreibschutz, Schreibzyklen und physische Transaktionen. NMEA2000 ist ein Client dieses Dienstes, neben Dimmer-Zuständen und weiteren Geräteeinstellungen. FreeRTOS selbst ist kein EEPROM-Treiber: Die Anwendung implementiert den Dienst und nutzt RTOS-Queues für Aufträge/Antworten.
+Die Firmware betreibt genau einen EEPROM-/Storage-Dienst als FreeRTOS-Task. Dieser besitzt das M24C04, dessen Adressraum, Schreibschutz, Schreibzyklen und physische Transaktionen. NMEA2000 ist ein Client dieses Dienstes, neben Anwendungszuständen (z. B. Kanalzuständen) und weiteren Geräteeinstellungen. FreeRTOS selbst ist kein EEPROM-Treiber: Die Anwendung implementiert den Dienst und nutzt RTOS-Queues für Aufträge/Antworten.
 
 Der portable Bibliothekskern bleibt C11, ohne HAL-/EEPROM-/FreeRTOS-Abhängigkeit, ohne Heap und ohne eigene Speicher-Tasks. Ein optionaler FreeRTOS-Adapter bildet die Schnittstelle auf Queues ab. Das bestehende M24C04-Backend darf als optionales Beispiel bleiben, ist aber keine Voraussetzung und darf den gesamten Speicher nicht automatisch reservieren.
 
@@ -29,10 +29,10 @@ STO-06 – Laden und Fehler
 Beim Start Einstellungen vor Address Claim laden und validieren. Die Anwendung darf vor Schedulerstart synchron laden oder einen asynchronen Startup-Zustand verwenden. Status mindestens OK, NOT_FOUND, CORRUPT, UNSUPPORTED_VERSION und IO_ERROR unterscheiden. IO_ERROR ist kein leeres EEPROM und darf kein automatisches Überschreiben mit Defaults auslösen. Die Anwendung legt den Default-/Recovery-Modus fest.
 
 STO-07 – Nur ein Speicher-Owner
-Der bisherige n2k_freertos_storage_task ist im neuen Integrationsmodus deaktivierbar bzw. durch den gemeinsamen Dienst ersetzbar. n2k_freertos_init darf kein M24C04-spezifisches Backend erzwingen. Bibliothek und Dimmer dürfen keinen zweiten konkurrierenden EEPROM-Task betreiben. Ein gemeinsam genutzter I2C-Bus wird zusätzlich auf Anwendungsebene serialisiert.
+Der bisherige n2k_freertos_storage_task ist im neuen Integrationsmodus deaktivierbar bzw. durch den gemeinsamen Dienst ersetzbar. n2k_freertos_init darf kein M24C04-spezifisches Backend erzwingen. Bibliothek und Anwendung dürfen keinen zweiten konkurrierenden EEPROM-Task betreiben. Ein gemeinsam genutzter I2C-Bus wird zusätzlich auf Anwendungsebene serialisiert.
 
 STO-08 – Speicherzeitpunkt als Policy
-Bibliothek meldet Änderungen und kann einen Speicherbedarf signalisieren. Fristen und Zusammenfassung übernimmt die Anwendung; keine unveränderliche Ein-Sekunden-Policy in der Bibliothek. Für den Dimmer gelten 10 Sekunden Ruhezeit nach letzter relevanter Änderung. Dringendere NMEA-Adressänderungen dürfen separat geplant werden, ohne noch nicht fällige Helligkeitsänderungen unbeabsichtigt vorzeitig mitzuschreiben: ein Gesamtrecord muss pro Client den zuletzt freigegebenen Snapshot enthalten.
+Bibliothek meldet Änderungen und kann einen Speicherbedarf signalisieren. Fristen und Zusammenfassung übernimmt die Anwendung; keine unveränderliche Ein-Sekunden-Policy in der Bibliothek. Beispiel: Eine Anwendung speichert Kanalzustände erst nach einer Ruhezeit (z. B. 10 s) nach der letzten relevanten Änderung. Dringendere NMEA-Adressänderungen dürfen separat geplant werden, ohne noch nicht fällige Anwendungsänderungen unbeabsichtigt vorzeitig mitzuschreiben: ein Gesamtrecord muss pro Client den zuletzt freigegebenen Snapshot enthalten.
 
 STO-09 – Gemeinsamer Record ohne Datenverlust
 Updates eines Clients dürfen unveränderte Daten anderer Clients nicht löschen. Bei Gesamtrecords kontrolliert der Dienst Generation und Snapshot-Konsistenz. Unbekannte Namespaces nach Firmwarewechsel nicht unbemerkt verwerfen. Ein Speicherfehler lässt den bisherigen gültigen Stand erhalten, Dirty bleibt gesetzt; Retry mit begrenzter Last statt enger Endlosschleife.
@@ -54,10 +54,8 @@ Zeitplanung und Persistenz dürfen die erfolgreiche Bearbeitung von CAN-Nachrich
 
 1. Kern ohne FreeRTOS, HAL und EEPROM-Treiber baubar.
 2. Fake-Backend, RAM-Backend und FreeRTOS-Queue-Adapter erfüllen denselben Vertrag.
-3. NMEA- und Dimmer-Einstellungen über einen Worker speichern und nach Neustart vollständig laden.
+3. NMEA- und Anwendungseinstellungen über einen Worker speichern und nach Neustart vollständig laden.
 4. Tests für Queue voll, veraltete Completion, zwei schnelle Revisionen, I/O-Fehler, unbekannte Version, kaputte CRC, fehlende Records und unveränderte Daten.
 5. Stromausfalltests an jedem Commit-Schritt im gemeinsamen Backend; vorheriger oder neuer vollständiger Record, kein gemischter Stand.
-6. 10-s-Dimmerfrist bleibt bei vorgezogener NMEA-Speicherung erhalten; keine zusätzliche physische Speicherung ohne semantische Änderung.
+6. Die Ruhezeit der Anwendung bleibt bei vorgezogener NMEA-Speicherung erhalten; keine zusätzliche physische Speicherung ohne semantische Änderung.
 7. Normale CAN-Verarbeitung läuft bei langsamen/fehlerhaften EEPROM-Operationen weiter. Ressourcenbedarf statisch begrenzt und dokumentiert.
-
-Nur Dokumentationsauftrag: kein Commit/PR/Issue veröffentlicht und kein Bibliothekscode geändert.

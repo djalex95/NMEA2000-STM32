@@ -34,7 +34,7 @@ Zwei Oberflaechen, zwei Welten:
 
 Darum ist die Dienstklasse einstellbar, siehe --service-class.
 
-Getestet gegen den STM32-Dimmer aus diesem Projekt.
+Getestet gegen STM32-Knoten mit der Bibliothek NMEA2000-STM32.
 """
 
 import argparse

@@ -8,7 +8,7 @@
   Cerbo driver and tests updated accordingly.
 - Addressed proprietary PGNs: 126720 is reassembled as fast packet and, like 61184,
   delivered to the message callback; `identity.proprietary` advertises both in 126464.
-- Protocol-only nodes (`identity.channels == 0`, e.g. the dimmer bootloader): no
+- Protocol-only nodes (`identity.channels == 0`, e.g. a bootloader): no
   127500/127501/65280 reports, channel PGNs not advertised.
 - Doxygen documentation of the public API and the ports.
 
@@ -20,7 +20,7 @@
 - Single-owner FreeRTOS protocol task and separate snapshot-based EEPROM worker.
 - STM32C552 HAL2, STM32F7 bxCAN HAL1 and STM32G0 FDCAN HAL1 adapters.
 - Load-control and switch-bank profiles with output callbacks.
-- Joint Cerbo bridge development, explicit relay capabilities and hardened RX.
+- Cerbo bridge development, explicit relay capabilities and hardened RX.
 - Host tests, C/Python interoperability tests, target compile-check tools and CI.
 
 Hardware integration and live Cerbo validation are pending; see README scope.
