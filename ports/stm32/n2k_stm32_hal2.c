@@ -35,5 +35,11 @@ bool n2k_hal2_eeprom_write(void *ctx, uint8_t device, uint8_t mem, const uint8_t
     return HAL_I2C_MASTER_MemWrite(ctx,(uint32_t)device<<1,mem,HAL_I2C_MEM_ADDR_8BIT,p,(uint32_t)len,20)==HAL_OK;
 }
 bool n2k_hal2_eeprom_ready(void *ctx, uint8_t device) {
-    return HAL_I2C_MASTER_PollForSlaveReady(ctx,(uint32_t)device<<1,10)==HAL_OK;
+    /* HAL2 PollForSlaveReady makes a single attempt and fails on the first NACK; the EEPROM
+       NACKs during its write cycle (M24C04 tW max 5 ms), so retry for up to 20 ms. */
+    uint32_t start=HAL_GetTick();
+    for(;;) {
+        if(HAL_I2C_MASTER_PollForSlaveReady(ctx,(uint32_t)device<<1,5)==HAL_OK) return true;
+        if(HAL_GetTick()-start>=20u) return false;
+    }
 }
