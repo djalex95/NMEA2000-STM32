@@ -25,8 +25,6 @@ if(N2K_BUILD_TESTS)
     add_test(NAME cerbo_interop COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_interop.py $<TARGET_FILE:n2k_vectors>)
     add_test(NAME cerbo_codec COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/integrations/cerbo/test_n2k_can.py)
-    add_test(NAME cerbo_driver COMMAND ${Python3_EXECUTABLE}
-      ${CMAKE_CURRENT_SOURCE_DIR}/integrations/cerbo/test_driver.py)
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_n2k_can.py)
   endif()
 endif()

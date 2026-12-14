@@ -41,7 +41,7 @@ included FreeRTOS adapter.
 | `ports/stm32/` | HAL2 C552 and HAL1 bxCAN/FDCAN adapters |
 | `ports/freertos/` | Static queues and two task entry points |
 | `examples/` | C552 FreeRTOS integration for dimmer or relay profiles |
-| `integrations/cerbo/` | Evolving D-Bus bridge, installer and tests |
+| `tools/` | Bench check (`n2k_check.py`) and the Python codec `n2k_can.py` shared with the Cerbo driver |
 | `tests/` | Bus simulation, parser, power-loss and interoperability tests |
 | `docs/` | Protocol scope, integration requirements and validation record |
 
@@ -114,7 +114,9 @@ python3 dbus_n2k_dimmer.py --channel can0 --write-name \
 Replace the example NAME with the actual NAME from your device. Repeat the flag
 for further relay channels, or put it in `EXTRA` in the bridge's `config` file.
 This avoids interpreting an unavailable PWM value as proof of hardware capability.
-See [bridge development notes](integrations/cerbo/DEVELOPMENT.md).
+The driver lives in its own repository,
+[dbus-n2k-dimmer](https://github.com/djalex95/dbus-n2k-dimmer), installed with
+[venuspkg](https://github.com/djalex95/venuspkg).
 
 ## Scope and next integration work
 

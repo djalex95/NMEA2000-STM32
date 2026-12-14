@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Cerbo driver moved to its own repository djalex95/dbus-n2k-dimmer (history
+  kept, SetupHelper package format, installer venuspkg). `integrations/cerbo`
+  holds only a pointer. The codec stays as `tools/n2k_can.py`, its test is
+  `tests/test_n2k_can.py`; the `cerbo_driver` CTest is gone.
 - Cerbo driver 1.13: a tripped channel of the CAN LED Dimmer (127501 Error) shows
   Status 0x02 "Tripped" (red in gui-v2) until it is cleared; switching it on once
   clears it in the node, the second switch-on turns it on. n2k_can: 127501 decoder.

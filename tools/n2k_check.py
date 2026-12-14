@@ -33,7 +33,7 @@ import subprocess
 import sys
 import time
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "integrations" / "cerbo"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import n2k_can as n2k  # noqa: E402  (codec shared with the Cerbo driver, stdlib only)
 
 PGN_COMMANDED_ADDRESS = 65240

@@ -5,7 +5,8 @@ Initial development: December 2026.
 - `src/`, public headers, adapters, examples and C tests are newly authored for
   this repository. An earlier NUCLEO-based prototype supplied the initial
   PGN choices and Cerbo-compatible load-control message layout.
-- `integrations/cerbo/` starts from an earlier `dbus-n2k-dimmer` draft. Changes here add explicit relay capabilities, stricter
+- The Cerbo driver (formerly `integrations/cerbo/`, since 14.12.2026 its own
+  repository djalex95/dbus-n2k-dimmer) started from an earlier `dbus-n2k-dimmer` draft. Changes here add explicit relay capabilities, stricter
   Fast Packet validation and compatibility tests. Original files outside this
   repository were left unchanged.
 - No ST HAL/CMSIS/FreeRTOS source is vendored. Target compile checks use local

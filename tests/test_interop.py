@@ -1,9 +1,9 @@
-"""Exercise the actual draft Cerbo codec against the compiled C library."""
+"""Exercise the Cerbo driver's codec (tools/n2k_can.py) against the compiled C library."""
 import pathlib
 import subprocess
 import sys
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "integrations" / "cerbo"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
 import n2k_can as cerbo
 
 exe = sys.argv[1]

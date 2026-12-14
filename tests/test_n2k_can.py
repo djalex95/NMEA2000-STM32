@@ -10,7 +10,10 @@ ohne D-Bus und ohne Venus OS - nur stdlib.
 import struct
 import sys
 
-import n2k_can as n2k
+import pathlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+import n2k_can as n2k  # noqa: E402
 
 fails = 0
 checks = 0
