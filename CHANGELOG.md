@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Cerbo driver 1.13: a tripped channel of the CAN LED Dimmer (127501 Error) shows
+  Status 0x02 "Tripped" (red in gui-v2) until it is cleared; switching it on once
+  clears it in the node, the second switch-on turns it on. n2k_can: 127501 decoder.
 - Cerbo driver 1.12: start behaviour of the CAN LED Dimmer on the standard path
   Settings/StartupState (gui-v2 "Startup switch state"): -1 restore = last value,
   0 = all off, 1 (on) is refused; one value for all channels (ops 10/11). The

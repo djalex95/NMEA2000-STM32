@@ -43,6 +43,7 @@ PGN_HEARTBEAT           = 126993
 PGN_PRODUCT_INFORMATION = 126996
 PGN_CONFIGURATION_INFO  = 126998
 PGN_LOAD_CONTROLLER     = 127500
+PGN_BINARY_STATUS       = 127501   # Binary Switch Bank Status: 2 Bit je Kanal, 2 = Error
 # Herstellereigenes Single Frame dieses Projekts (siehe n2k_config.h der
 # Firmware). Fuer "Strom je Schaltausgang" gibt es keine passende
 # Standard-PGN - 127500 hat kein Stromfeld, 127506/127751 messen einen
@@ -199,6 +200,17 @@ def decode_load_controller(p):
         "status": p[3],
         "duty": p[5],
     }
+
+
+def decode_binary_status(p):
+    """PGN 127501: Bank-Instanz und Zustand je Anzeiger (0 aus, 1 ein, 2 Fehler, 3 n/a)."""
+    if len(p) < 2:
+        return None
+    states = []
+    for byte in p[1:8]:
+        for k in range(4):
+            states.append((byte >> (2 * k)) & 3)
+    return {"instance": p[0], "states": states}
 
 
 def encode_command_127500(connection, state=None, duty=None):

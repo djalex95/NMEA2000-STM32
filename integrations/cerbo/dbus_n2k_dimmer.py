@@ -63,7 +63,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.12"
+VERSION = "1.13"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -76,6 +76,7 @@ MODULE_STATE_CONNECTED = 0x100
 # /SwitchableOutput/x/Status ist ein Bitfeld.
 STATUS_OFF = 0x00
 STATUS_ON  = 0x09          # Powered | Output fault | Active, so wie Victron
+STATUS_TRIPPED = 0x02      # gui-v2 zeigt den Kanal rot mit "Tripped"
 
 # Settings/Type ist eine Aufzaehlung, Settings/ValidTypes das dazu
 # passende Bitfeld (1 << type). Die Oberflaeche bietet dem Benutzer genau
@@ -430,7 +431,7 @@ class DimmerNode(object):
 
         s.add_path(p + "Name", "Kanal %d" % (cid + 1))
         s.add_path(p + "Status", STATUS_OFF,
-                   gettextcallback=lambda _p, v: "On" if v else "Off")
+                   gettextcallback=lambda _p, v: "Tripped" if v == STATUS_TRIPPED else "On" if v else "Off")
         s.add_path(p + "State", 0, writeable=True, valuetype=int,
                    onchangecallback=self._on_write)
         s.add_path(p + "Dimming", 0, writeable=True, valuetype=int,
@@ -529,10 +530,36 @@ class DimmerNode(object):
         if ch["state"] != state or self.service[p + "State"] != state:
             ch["state"] = state
             self.service[p + "State"] = state
-            self.service[p + "Status"] = STATUS_ON if state else STATUS_OFF
+            self.service[p + "Status"] = self._status(cid)
         if ch["duty"] != duty or self.service[p + "Dimming"] != duty:
             ch["duty"] = duty
             self.service[p + "Dimming"] = duty
+
+    def _status(self, cid):
+        ch = self.channels[cid]
+        if ch.get("tripped"):
+            return STATUS_TRIPPED
+        return STATUS_ON if ch["state"] else STATUS_OFF
+
+    def on_binary_status(self, d):
+        """127501 des Knotens: Fehler (2) heisst ausgeloest, bis er zurueckgesetzt ist.
+
+        Der CAN LED Dimmer setzt den Fehler beim ersten Einschaltversuch zurueck,
+        erst der zweite schaltet ein (wie ein Sicherungsautomat)."""
+        if self.service is None or not self._private_supported():
+            return
+        for cid in self.channels:
+            if cid >= len(d["states"]) or d["states"][cid] == 3:
+                continue
+            tripped = d["states"][cid] == 2
+            ch = self.channels[cid]
+            if ch.get("tripped") != tripped:
+                ch["tripped"] = tripped
+                if tripped:
+                    log.info("Adresse %d: Kanal %d ausgeloest", self.src, cid)
+            p = "/SwitchableOutput/%d/Status" % cid
+            if self.service[p] != self._status(cid):
+                self.service[p] = self._status(cid)
 
     @property
     def discovering(self):
@@ -1170,6 +1197,13 @@ class Driver(object):
             return
 
         name64 = self.addr2name.get(src)
+
+        if pgn == n2k.PGN_BINARY_STATUS:
+            node = self.nodes.get(name64) if name64 is not None else None
+            d = n2k.decode_binary_status(payload)
+            if node is not None and d:
+                node.on_binary_status(d)
+            return
 
         if pgn == n2k.PGN_LOAD_CONTROLLER:
             d = n2k.decode_load_controller(payload)
