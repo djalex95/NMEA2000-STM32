@@ -122,7 +122,7 @@ The initial interoperability profile uses **127500 + 126208** for dimming and
 **127501/127502** for switch banks. Experimental Lighting Zone PGN 130561 from
 an earlier prototype is **not implemented or advertised**; its field
 interpretation needs an independently verified reference before inclusion.
-General ISO-TP RTS/CTS, all Group Function variants, remote instance writes and
+General ISO-TP RTS/CTS, all Group Function variants, remote bank-instance writes and
 arbitrary vendor PGNs are not implemented. See the exact
 [protocol contract](docs/PROTOCOL.md).
 
