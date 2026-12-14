@@ -63,7 +63,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.8"
+VERSION = "1.9"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -95,6 +95,15 @@ CONFIG_POLL_SECONDS = 30.0 # Kanalkonfiguration nachfragen (Schema 1, Op 4/6)
 # docs/CAN_INTEGRATION.md der Firmware). Gleiche Bits wie BLE GET_CONFIG.
 CFG_ENABLED, CFG_BOOT_MAX, CFG_LINEAR, CFG_ON_OFF = 1, 2, 4, 8
 OP_GET_CONFIG, OP_SET_CONFIG, OP_GET_HW_TRIP, OP_SET_HW_TRIP = 4, 5, 6, 7
+def _amps_text(_path, value):
+    """Text fuer Stromwerte; SetValue kann auch Strings oder ints liefern."""
+    try:
+        return "%.1f A" % float(value)
+    except (TypeError, ValueError):
+        return "-"
+
+
+HW_TRIP_OUTPUT = "hwtrip"  # Pseudo-Ausgang fuer die HW-Schwelle
 DIM_MODE_OFF, DIM_MODE_LINEAR, DIM_MODE_OPTICAL = 0, 1, 2
 DIM_MODE_TEXT = {0: "Ein/Aus", 1: "linear", 2: "CIE 1931"}
 TRIP_MIN_MA, TRIP_MAX_MA, HW_TRIP_MIN_MA, HW_TRIP_MAX_MA = 500, 9500, 2500, 9500
@@ -320,8 +329,19 @@ class DimmerNode(object):
         s.add_path("/CustomName", self.custom_name, writeable=True,
                    onchangecallback=self._on_custom_name)
         s.add_path("/Settings/HardwareTripCurrent", None, writeable=True,
-                   gettextcallback=lambda _p, v: "-" if v is None else "%.1f A" % v,
+                   gettextcallback=_amps_text,
                    onchangecallback=self._on_hw_trip_write)
+        if self._private_supported():
+            # Die HW-Schwelle als eigener Eintrag in der Kanalliste der
+            # Geraeteeinstellungen: ohne /State erscheint er nicht in der
+            # Schalteransicht, ohne ValidTypes ohne Typauswahl, und gui-v2
+            # zeigt dort das Standardfeld "Fuse rating".
+            hp = "/SwitchableOutput/%s/" % HW_TRIP_OUTPUT
+            s.add_path(hp + "Name", "HW-Schwelle (alle Kanaele)")
+            s.add_path(hp + "Settings/ValidTypes", 0)
+            s.add_path(hp + "Settings/FuseRating", None, writeable=True,
+                       gettextcallback=_amps_text,
+                       onchangecallback=self._on_hw_trip_write)
         s.add_path("/State", MODULE_STATE_CONNECTED)
         if self._dc_on_main:
             self._add_dc_paths(s)
@@ -427,7 +447,7 @@ class DimmerNode(object):
                    gettextcallback=lambda _p, v: DIM_MODE_TEXT.get(v, "-"),
                    onchangecallback=self._on_config_write)
         s.add_path(p + "Settings/FuseRating", None, writeable=True,
-                   gettextcallback=lambda _p, v: "-" if v is None else "%.1f A" % v,
+                   gettextcallback=_amps_text,
                    onchangecallback=self._on_config_write)
         s.add_path(p + "Settings/DimmingMin", 0)
         s.add_path(p + "Settings/DimmingMax", 100)
@@ -785,6 +805,9 @@ class DimmerNode(object):
         self._hw_trip = ma
         if self.service is not None:
             self.service["/Settings/HardwareTripCurrent"] = ma / 1000.0
+            hp = "/SwitchableOutput/%s/Settings/FuseRating" % HW_TRIP_OUTPUT
+            if hp in self.service:
+                self.service[hp] = ma / 1000.0
 
     def _config_tick(self, now):
         for key, (seq, started) in list(self._cfg_pending.items()):

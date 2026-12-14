@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Cerbo driver 1.9: hardware trip current as an extra entry "HW-Schwelle (alle
+  Kanaele)" (/SwitchableOutput/hwtrip, no State, ValidTypes 0) with Settings/FuseRating,
+  so it is set in the device settings next to the channels; current texts no
+  longer fail on string values from SetValue.
 - Cerbo driver 1.8: curve and trip current on the standard paths that gui-v2 (1.3+)
   shows on the output page: Settings/DimMode (0 on/off, 1 linear, 2 optical/CIE)
   and Settings/FuseRating (A); replaces DimmingCurve/TripCurrent from 1.7.

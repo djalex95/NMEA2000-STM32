@@ -415,7 +415,10 @@ Ausloesestroeme. Der Treiber liest sie alle 30 s (Schema 1, Op 4 und 6 auf PGN
 * `/SwitchableOutput/<cid>/Settings/FuseRating`: Ausloesestrom in A (0,5 bis HW-Schwelle).
   Standardpfad, gui-v2 zeigt ihn als "Fuse rating", aber nur in ganzen Ampere.
 * `/Settings/HardwareTripCurrent`: gemeinsame Hardware-Schwelle in A (2,5–9,5).
-  Kein Standardpfad, das GUI zeigt ihn nicht (Node-RED, dbus-spy).
+  Kein Standardpfad. Fuer das GUI gibt es ihn zusaetzlich als Eintrag
+  `/SwitchableOutput/hwtrip` ("HW-Schwelle (alle Kanaele)") in der Kanalliste der
+  Geraeteeinstellungen, mit `Settings/FuseRating` in ganzen A. Ohne `/State` und mit
+  `ValidTypes` 0 erscheint er nicht in der Schalteransicht und hat keine Typauswahl.
 
 Lehnt der Knoten ab, zeigt das GUI wieder seinen Wert. Ein/Aus-Kanaele werden nur
 mit State geschaltet (der Knoten gibt dann 100 % aus); Dimming wird abgelehnt.

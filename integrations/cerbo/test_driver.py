@@ -932,6 +932,27 @@ hrep += bytes([1]) + struct.pack("<H", 6000)
 feed_fast(n2k.PGN_PROPRIETARY_FAST, hrep, 3)
 eq(svc["/Settings/HardwareTripCurrent"], 6.0, "abgelehnt: Wert des Knotens bleibt")
 
+section("HW-Schwelle als Eintrag in den Geraeteeinstellungen")
+d = build_driver()
+feed(d, n2k.PGN_ISO_ADDRESS_CLAIM, 14, CLAIM, prio=6)
+feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([255, 0, 0, 0, 0, 50, 0, 0]))
+node = d.nodes[NODE_NAME]
+node.product_name = "CAN LED Dimmer"
+node.firmware = "0.2.0"
+finish(d)
+svc = node.service
+hp = "/SwitchableOutput/hwtrip/"
+check("hwtrip" in svc.channel_paths_at_register, "Eintrag schon beim Registrieren da")
+eq(svc[hp + "State"], None, "kein State: nicht in der Schalteransicht")
+eq(svc[hp + "Settings/ValidTypes"], 0, "keine Typauswahl")
+node._apply_hw_trip(6000)
+eq(svc[hp + "Settings/FuseRating"], 6.0, "HW-Schwelle als Fuse rating")
+d.iface.sock.sent = []
+eq(svc.gui_write(hp + "Settings/FuseRating", 8), 0, "8 A aus dem GUI")
+eq(struct.unpack_from("<H", fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1], 6)[0], 8000, "SET_HW_TRIP 8000 mA")
+eq(svc.gui_write(hp + "Settings/FuseRating", 10), 2, "10 A abgelehnt")
+eq(sorted(node.channels), [0], "kein Kanal fuer den Pseudo-Ausgang")
+
 print("\n" + "-" * 40)
 print("%d Pruefungen, %d Fehler" % (checks, fails))
 sys.exit(1 if fails else 0)
