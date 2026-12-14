@@ -877,7 +877,7 @@ d.iface.sock.sent = []
 node._cfg_poll_at = 0.0
 node.private_tick(time.monotonic())
 reqs = fp_sent(n2k.PGN_PROPRIETARY_FAST)
-eq(sorted((r[3], r[4]) for r in reqs), [(4, 0), (6, 0)], "GET_CONFIG je Kanal und GET_HW_TRIP")
+eq(sorted((r[3], r[4]) for r in reqs), [(4, 0), (6, 0), (8, 0)], "GET_CONFIG und GET_NAME je Kanal, GET_HW_TRIP")
 eq(svc.gui_write("/SwitchableOutput/0/Settings/Type", 1), 2, "Typ erst nach bekannter Konfiguration")
 get = [r for r in reqs if r[3] == 4][0]
 reply = bytearray(get[:6])
@@ -897,7 +897,7 @@ eq(svc["/SwitchableOutput/0/Settings/ValidTypes"], 2, "nur Toggle gueltig: Typ n
 eq(svc["/SwitchableOutput/0/Settings/FuseRating"], 3.0, "Ausloesestrom aus dem Knoten")
 eq(svc["/Settings/HardwareTripCurrent"], 6.0, "HW-Schwelle aus dem Knoten")
 feed_fast(n2k.PGN_PROPRIETARY_FAST, reply, 2)
-eq(len(node._cfg_pending), 1, "Antwort ohne passende Anfrage ignoriert")
+eq(len(node._cfg_pending), 2, "Antwort ohne passende Anfrage ignoriert (GET_HW_TRIP, GET_NAME offen)")
 
 # Im GUI auf Dimmer: SET_CONFIG ohne ON_OFF, Rest unveraendert
 d.iface.sock.sent = []
@@ -905,8 +905,10 @@ eq(svc.gui_write("/SwitchableOutput/0/Settings/Type", 2), 0, "Typ geht an den Kn
 setc = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
 eq((setc[3], setc[4], len(setc)), (5, 0, 11), "SET_CONFIG Kanal 0")
 eq(struct.unpack_from("<BHH", setc, 6), (drv.CFG_ENABLED, 500, 3000), "nur ON_OFF geloescht")
-# Ausloesestrom ueber der HW-Schwelle wird gar nicht erst gesendet
-eq(svc.gui_write("/SwitchableOutput/0/Settings/FuseRating", 6.5), 2, "ueber HW-Schwelle abgelehnt")
+# Ausloesestrom: 0,5..9,5 A, die HW-Schwelle folgt im Knoten
+eq(svc.gui_write("/SwitchableOutput/0/Settings/FuseRating", 9.6), 2, "ueber 9,5 A abgelehnt")
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/Settings/FuseRating", 6.5), 0, "6,5 A ueber der alten HW-Schwelle erlaubt")
 d.iface.sock.sent = []
 eq(svc.gui_write("/SwitchableOutput/0/Settings/DimMode", 1), 0, "DimMode linear")
 setl = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
@@ -921,17 +923,43 @@ eq(svc.gui_write("/SwitchableOutput/0/Settings/DimMode", 3), 2, "DimMode 3 abgel
 d.iface.sock.sent = []
 eq(svc.gui_write("/SwitchableOutput/0/Settings/FuseRating", 4), 0, "FuseRating 4 A")
 eq(struct.unpack_from("<H", fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1], 9)[0], 4000, "4000 mA gesendet")
-# HW-Schwelle unter einem Kanalwert abgelehnt, sonst gesendet
-eq(svc.gui_write("/Settings/HardwareTripCurrent", 2.5), 2, "HW-Schwelle unter Kanalwert")
+# HW-Schwelle nur Anzeige
+eq(svc.gui_write("/Settings/HardwareTripCurrent", 9.5), 1, "HW-Schwelle nicht schreibbar")
+
+section("Kanalnamen im Knoten (Op 8/9)")
+node._settings["name_0"] = "Alter Name lang"   # passt nicht (15 Byte)
+gn = [r for r in reqs if r[3] == 8][0]
+nrep = bytearray(gn[:6]); nrep[3] = 0x88; nrep += bytes([0]) + "Salon".encode()
+feed_fast(n2k.PGN_PROPRIETARY_FAST, nrep, 4)
+eq(svc["/SwitchableOutput/0/Settings/CustomName"], "Salon", "Name aus dem Knoten")
+eq(node._settings.get("name_0"), "Salon", "am GX mitgespeichert")
 d.iface.sock.sent = []
-eq(svc.gui_write("/Settings/HardwareTripCurrent", 9.5), 0, "HW-Schwelle gesendet")
-seth = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
-eq((seth[3], struct.unpack_from("<H", seth, 6)[0]), (7, 9500), "SET_HW_TRIP 9500 mA")
-hrep = bytearray(seth[:6])
-hrep[3] = 0x87
-hrep += bytes([1]) + struct.pack("<H", 6000)
-feed_fast(n2k.PGN_PROPRIETARY_FAST, hrep, 3)
-eq(svc["/Settings/HardwareTripCurrent"], 6.0, "abgelehnt: Wert des Knotens bleibt")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/CustomName", "Kabine ach"), 0, "10 Byte gehen in den Knoten")
+sn = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
+eq((sn[3], sn[4], bytes(sn[6:])), (9, 0, b"Kabine ach"), "SET_NAME Kanal 0")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/CustomName", "Kabine achtern"), 2, "11+ Byte abgelehnt")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/CustomName", "B\u00fcro Ost"), 0, "Umlaut: 10 Byte UTF-8")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/CustomName", "B\u00fcro Osten"), 2, "Umlaut: 11 Byte abgelehnt")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/CustomName", "a\nb"), 2, "Steuerzeichen abgelehnt")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/CustomName", ""), 0, "leerer Name loescht")
+# Knoten ohne Namen, GX mit passendem Namen: einmal in den Knoten schreiben
+node._node_names.clear(); node._settings["name_0"] = "Deck"
+d.iface.sock.sent = []
+node._send_config(drv.OP_GET_NAME, 0)
+g2 = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
+e = bytearray(g2[:6]); e[3] = 0x88; e += bytes([0])
+d.iface.sock.sent = []
+feed_fast(n2k.PGN_PROPRIETARY_FAST, e, 5)
+push = fp_sent(n2k.PGN_PROPRIETARY_FAST)
+eq([(m[3], bytes(m[6:])) for m in push], [(9, b"Deck")], "GX-Name in den leeren Knoten")
+# Aeltere Firmware ohne Op 8: Name bleibt am GX
+node._node_names.clear()
+node._send_config(drv.OP_GET_NAME, 0)
+g3 = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
+o = bytearray(g3[:6]); o[3] = 0x88; o += bytes([1])
+feed_fast(n2k.PGN_PROPRIETARY_FAST, o, 6)
+check(0 not in node._node_names, "INVALID: kein Knotenname")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/CustomName", "Ein viel zu langer Name"), 0, "dann beliebig lang am GX")
 
 section("HW-Schwelle als Eintrag in den Geraeteeinstellungen")
 d = build_driver()
@@ -948,10 +976,7 @@ eq(svc[hp + "State"], None, "kein State: nicht in der Schalteransicht")
 eq(svc[hp + "Settings/ValidTypes"], 0, "keine Typauswahl")
 node._apply_hw_trip(6000)
 eq(svc[hp + "Settings/FuseRating"], 6.0, "HW-Schwelle als Fuse rating")
-d.iface.sock.sent = []
-eq(svc.gui_write(hp + "Settings/FuseRating", 8), 0, "8 A aus dem GUI")
-eq(struct.unpack_from("<H", fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1], 6)[0], 8000, "SET_HW_TRIP 8000 mA")
-eq(svc.gui_write(hp + "Settings/FuseRating", 10), 2, "10 A abgelehnt")
+eq(svc.gui_write(hp + "Settings/FuseRating", 8), 1, "nur Anzeige")
 eq(sorted(node.channels), [0], "kein Kanal fuer den Pseudo-Ausgang")
 
 print("\n" + "-" * 40)

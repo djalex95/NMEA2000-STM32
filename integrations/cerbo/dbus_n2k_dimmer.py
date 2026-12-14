@@ -63,7 +63,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.10"
+VERSION = "1.11"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -95,6 +95,25 @@ CONFIG_POLL_SECONDS = 30.0 # Kanalkonfiguration nachfragen (Schema 1, Op 4/6)
 # docs/CAN_INTEGRATION.md der Firmware). Gleiche Bits wie BLE GET_CONFIG.
 CFG_ENABLED, CFG_BOOT_MAX, CFG_LINEAR, CFG_ON_OFF = 1, 2, 4, 8
 OP_GET_CONFIG, OP_SET_CONFIG, OP_GET_HW_TRIP, OP_SET_HW_TRIP = 4, 5, 6, 7
+# Ab Firmware mit Kanalnamen im EEPROM: Name je Kanal (bis 10 Byte, UTF-8,
+# keine Steuerzeichen) und Startverhalten aller Kanaele. Die HW-Schwelle ist
+# dort nur noch Anzeige (hoechster Kanalwert + 1 A), SET_HW_TRIP lehnt ab.
+OP_GET_NAME, OP_SET_NAME, OP_GET_START, OP_SET_START = 8, 9, 10, 11
+CHANNEL_OPS = (OP_GET_CONFIG, OP_SET_CONFIG, OP_GET_NAME, OP_SET_NAME)
+NODE_NAME_MAX = 10
+
+
+def _node_name_bytes(value):
+    """Kanalname fuer den Knoten, None wenn er nicht passt."""
+    try:
+        raw = str(value).encode("utf-8")
+    except (TypeError, ValueError, UnicodeError):
+        return None
+    if len(raw) > NODE_NAME_MAX or any(b < 0x20 or b == 0x7F for b in raw):
+        return None
+    return raw
+
+
 def _amps_text(_path, value):
     """Text fuer Stromwerte; SetValue kann auch Strings oder ints liefern."""
     try:
@@ -193,6 +212,7 @@ class DimmerNode(object):
         self._config = {}               # connection id -> {flags, low, trip, hw} aus dem Knoten
         self._hw_trip = None            # Hardware-Ausloesestrom in mA
         self._cfg_pending = {}          # (op, cid) -> (seq, gesendet)
+        self._node_names = {}           # connection id -> Name im Knoten (nur Firmware mit Op 8/9)
         self._cfg_poll_at = 0.0
         self._pending = {}              # was wir gerade befohlen haben
         self.product_name = "NMEA 2000 Dimmer"
@@ -328,20 +348,19 @@ class DimmerNode(object):
         self._add_common(s, instance, conn)
         s.add_path("/CustomName", self.custom_name, writeable=True,
                    onchangecallback=self._on_custom_name)
-        s.add_path("/Settings/HardwareTripCurrent", None, writeable=True,
-                   gettextcallback=_amps_text,
-                   onchangecallback=self._on_hw_trip_write)
+        # Nur Anzeige: der Knoten rechnet die Schwelle selbst aus.
+        s.add_path("/Settings/HardwareTripCurrent", None,
+                   gettextcallback=_amps_text)
         if self._private_supported():
             # Die HW-Schwelle als eigener Eintrag in der Kanalliste der
             # Geraeteeinstellungen: ohne /State erscheint er nicht in der
             # Schalteransicht, ohne ValidTypes ohne Typauswahl, und gui-v2
             # zeigt dort das Standardfeld "Fuse rating".
             hp = "/SwitchableOutput/%s/" % HW_TRIP_OUTPUT
-            s.add_path(hp + "Name", "HW-Schwelle (alle Kanaele)")
+            s.add_path(hp + "Name", "HW-Schwelle (max. Kanal + 1 A)")
             s.add_path(hp + "Settings/ValidTypes", 0)
-            s.add_path(hp + "Settings/FuseRating", None, writeable=True,
-                       gettextcallback=_amps_text,
-                       onchangecallback=self._on_hw_trip_write)
+            s.add_path(hp + "Settings/FuseRating", None,
+                       gettextcallback=_amps_text)
         s.add_path("/State", MODULE_STATE_CONNECTED)
         if self._dc_on_main:
             self._add_dc_paths(s)
@@ -719,7 +738,7 @@ class DimmerNode(object):
             bytes([1, op, cid, self._private_seq]) + bytes(args)
         if not self.iface.send(n2k.PGN_PROPRIETARY_FAST, payload, priority=6, dst=self.src):
             return False
-        self._cfg_pending[(op, cid)] = (self._private_seq, time.monotonic())
+        self._cfg_pending[(op, cid if op in CHANNEL_OPS else 0)] = (self._private_seq, time.monotonic())
         return True
 
     def _node_on_off(self, cid):
@@ -752,21 +771,39 @@ class DimmerNode(object):
                     return False
             else:
                 trip = int(round(float(value) * 10)) * 100
-                if not TRIP_MIN_MA <= trip <= min(TRIP_MAX_MA, cfg["hw"]):
+                if not TRIP_MIN_MA <= trip <= TRIP_MAX_MA:
                     return False
         except (TypeError, ValueError):
             return False
         return self._send_set_config(cid, flags, cfg["low"], trip)
 
-    def _on_hw_trip_write(self, path, value):
-        try:
-            ma = int(round(float(value) * 10)) * 100
-        except (TypeError, ValueError):
+    def _on_node_name_write(self, path, value):
+        """Kanalname geht in den Knoten (Op 9); mehr als 10 Byte lehnt er ab."""
+        cid = int(path.strip("/").split("/")[1])
+        raw = _node_name_bytes("" if value is None else value)
+        if raw is None or cid not in self._node_names:
             return False
-        if not HW_TRIP_MIN_MA <= ma <= HW_TRIP_MAX_MA or \
-                any(c["trip"] > ma for c in self._config.values()):
+        if not self._send_config(OP_SET_NAME, cid, raw):
             return False
-        return self._send_config(OP_SET_HW_TRIP, 0, struct.pack("<H", ma))
+        self._store("name_%d" % cid, raw.decode("utf-8"))
+        return True
+
+    def _apply_node_name(self, cid, raw):
+        name = bytes(raw).decode("utf-8", "replace")
+        local = self._setting("name_%d" % cid, "") or ""
+        first = cid not in self._node_names
+        self._node_names[cid] = name
+        if not name and local and first and _node_name_bytes(local) is not None:
+            # Knoten noch ohne Namen (neue Firmware, Werksreset): den bisher
+            # nur am GX gespeicherten Namen einmal in den Knoten schreiben.
+            self._send_config(OP_SET_NAME, cid, _node_name_bytes(local))
+            return
+        if self.service is None or cid not in self.channels:
+            return
+        p = "/SwitchableOutput/%d/Settings/CustomName" % cid
+        if self.service[p] != name:
+            self.service[p] = name
+            self._store("name_%d" % cid, name)
 
     def on_config_reply(self, payload):
         """Antwort auf Op 4..7: Werte des Knotens ins GUI, auch nach Ablehnung."""
@@ -775,10 +812,11 @@ class DimmerNode(object):
         if int.from_bytes(payload[:2], "little") != self._vendor() or payload[2] != 1:
             return
         op, cid = payload[3] & 0x7F, payload[4]
-        pending = self._cfg_pending.get((op, cid if op <= OP_SET_CONFIG else 0))
+        key = (op, cid if op in CHANNEL_OPS else 0)
+        pending = self._cfg_pending.get(key)
         if not payload[3] & 0x80 or not pending or payload[5] != pending[0]:
             return
-        self._cfg_pending.pop((op, cid if op <= OP_SET_CONFIG else 0))
+        self._cfg_pending.pop(key)
         if payload[6] != 0:
             log.info("Adresse %d: Konfiguration Op %d Kanal %d abgelehnt (%d)",
                      self.src, op, cid, payload[6])
@@ -802,8 +840,13 @@ class DimmerNode(object):
             self.service[p + "Settings/DimMode"] = DIM_MODE_OFF if flags & CFG_ON_OFF else \
                 DIM_MODE_LINEAR if flags & CFG_LINEAR else DIM_MODE_OPTICAL
             self.service[p + "Settings/FuseRating"] = trip / 1000.0
-        elif op >= OP_GET_HW_TRIP and len(payload) >= 9:
+        elif op in (OP_GET_HW_TRIP, OP_SET_HW_TRIP) and len(payload) >= 9:
             self._apply_hw_trip(struct.unpack_from("<H", payload, 7)[0])
+        elif op in (OP_GET_NAME, OP_SET_NAME) and cid < 4 and len(payload) <= 7 + NODE_NAME_MAX:
+            # Aeltere Firmware kennt Op 8 nicht (INVALID): dann bleibt der
+            # Name wie bisher nur am GX.
+            if payload[6] == 0 or cid in self._node_names:
+                self._apply_node_name(cid, payload[7:])
 
     def _apply_hw_trip(self, ma):
         self._hw_trip = ma
@@ -825,6 +868,7 @@ class DimmerNode(object):
         self._cfg_poll_at = now
         for cid in sorted(self.channels):
             self._send_config(OP_GET_CONFIG, cid)
+            self._send_config(OP_GET_NAME, cid)
         self._send_config(OP_GET_HW_TRIP, 0)
 
     def _on_reset_fault(self, path, value):
@@ -887,7 +931,12 @@ class DimmerNode(object):
                     self._send_private(cid, 3)
 
     def _on_setting(self, path, value):
-        """Reine GX-Einstellung: nicht zum Knoten schicken, aber merken."""
+        """Reine GX-Einstellung: nicht zum Knoten schicken, aber merken.
+
+        Ausnahme: Kanalnamen eines Knotens, der sie selbst speichert."""
+        if path.endswith("/Settings/CustomName") and self._private_supported() and \
+                int(path.strip("/").split("/")[1]) in self._node_names:
+            return self._on_node_name_write(path, value)
         key = self._skeys.get(path)
         if key:
             self._store(key, value)

@@ -414,14 +414,22 @@ Ausloesestroeme. Der Treiber liest sie alle 30 s (Schema 1, Op 4 und 6 auf PGN
   Standardpfad, gui-v2 ab 1.3 zeigt ihn auf der Kanalseite als "Dim mode". Er ist
   die einzige Auswahl: Type folgt daraus (0 -> Toggle, sonst Dimmable), ValidTypes
   enthaelt nur diesen Typ, das GUI zeigt den Typ deshalb nur als Text.
-* `/SwitchableOutput/<cid>/Settings/FuseRating`: Ausloesestrom in A (0,5 bis HW-Schwelle).
+* `/SwitchableOutput/<cid>/Settings/FuseRating`: Ausloesestrom in A (0,5 bis 9,5).
   Standardpfad, gui-v2 zeigt ihn als "Fuse rating", aber nur in ganzen Ampere.
-* `/Settings/HardwareTripCurrent`: gemeinsame Hardware-Schwelle in A (2,5–9,5).
+* `/Settings/HardwareTripCurrent`: gemeinsame Hardware-Schwelle in A, nur Anzeige (ab
+  Treiber 1.11): der Knoten rechnet sie aus (hoechster Kanalwert + 1 A, 2,5–9,5 A).
   Kein Standardpfad. Fuer das GUI gibt es ihn zusaetzlich als Eintrag
-  `/SwitchableOutput/hwtrip` ("HW-Schwelle (alle Kanaele)") in der Kanalliste der
+  `/SwitchableOutput/hwtrip` ("HW-Schwelle (max. Kanal + 1 A)") in der Kanalliste der
   Geraeteeinstellungen, mit `Settings/FuseRating` in ganzen A. Ohne `/State` und mit
   `ValidTypes` 0 erscheint er nicht in der Schalteransicht und hat keine Typauswahl.
 
 Lehnt der Knoten ab, zeigt das GUI wieder seinen Wert. Ein/Aus-Kanaele werden nur
 mit State geschaltet (der Knoten gibt dann 100 % aus); Dimming wird abgelehnt.
 Kurve und Ausloesestroeme haben in der Standard-GUI noch keine eigene Seite.
+
+Kanalnamen (Treiber 1.11, Firmware mit Op 8/9): der Knoten speichert sie (je
+bis 10 Byte UTF-8, Umlaute zaehlen 2 Byte). `Settings/CustomName` zeigt den Namen
+des Knotens (alle 30 s nachgefragt), Aenderungen im GUI gehen in den Knoten;
+zu lange Namen lehnt der Treiber ab. Hat der Knoten noch keinen Namen, schreibt
+der Treiber einmal den bisher nur am GX gespeicherten hinein, wenn er passt.
+Bei aelterer Firmware bleibt der Name wie bisher nur am GX.

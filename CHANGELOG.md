@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Cerbo driver 1.11: channel names live in the node (firmware with schema 1
+  ops 8/9): Settings/CustomName mirrors the node, writes go to the node (max
+  10 bytes UTF-8, no control characters, longer is refused); a name kept only on
+  the GX is written once into a node without a name. Older firmware keeps names
+  on the GX. The hardware trip is display only (node: highest channel + 1 A).
 - Cerbo driver 1.10: DimMode is the only choice on the channel page; Type follows
   it and ValidTypes holds just that type, so gui-v2 shows Type as text.
 - Cerbo driver 1.9: hardware trip current as an extra entry "HW-Schwelle (alle
