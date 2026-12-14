@@ -310,7 +310,8 @@ static void dispatch(n2k_node *n, const n2k_message *m) {
         return;
     }
     if(m->pgn==N2K_PGN_REQUEST) {
-        if(m->len!=3) { ++n->stats.malformed; return; }
+        /* DLC 3 per ISO 11783-3; some devices pad the request to 8 bytes with 0xFF. */
+        if(m->len<3) { ++n->stats.malformed; return; }
         uint32_t pgn=get24(m->data);
         if(pgn==N2K_PGN_CLAIM) { n->claim_sent=false; return; }
         if(n->state==N2K_READY && !respond(n,pgn,m->src) && m->dst!=N2K_GLOBAL)

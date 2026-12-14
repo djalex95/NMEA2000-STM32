@@ -31,6 +31,23 @@ power loss; they do not substitute for physical power-interruption tests.
 may differ. Task stacks and queue storage are additional. Measure stack high-water
 marks and RX queue occupancy in the complete firmware.
 
+## Bench check on a real bus
+
+`tools/n2k_check.py` runs the protocol checks against a device over python-can,
+for example a PEAK PCAN-USB at 250 kbit/s:
+
+```sh
+pip install python-can
+python tools/n2k_check.py --interface pcan --channel PCAN_USBBUS1
+python tools/n2k_check.py --interface pcan --channel PCAN_USBBUS1 --switch-on --conflict --long
+```
+
+Without options only OFF commands are sent. `--switch-on` tries ON with 10 % and
+switches off again; `--conflict` moves the node with a lower NAME and returns it with
+Commanded Address (the node stores the address). Bus-off, hot-plug and power
+interruption remain manual tests. The CTest `bench_check_sim` runs the same script
+against the simulated node `tests/n2k_sim.c`.
+
 Not performed: physical board execution, linked/flashed device firmware, live
 I2C bus measurements, long-duration EEPROM wear test, bus-off/hot-plug testing,
 live Cerbo GUIv2 test, NMEA certification or exhaustive protocol conformance.

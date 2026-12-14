@@ -16,8 +16,12 @@ if(N2K_BUILD_TESTS)
   add_test(NAME protocol_storage COMMAND test_n2k)
   add_executable(n2k_vectors tests/n2k_vectors.c)
   target_link_libraries(n2k_vectors PRIVATE n2k)
+  add_executable(n2k_sim tests/n2k_sim.c)
+  target_link_libraries(n2k_sim PRIVATE n2k)
   find_package(Python3 COMPONENTS Interpreter)
   if(Python3_FOUND)
+    add_test(NAME bench_check_sim COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tools/n2k_check.py --sim $<TARGET_FILE:n2k_sim> --switch-on --conflict)
     add_test(NAME cerbo_interop COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_interop.py $<TARGET_FILE:n2k_vectors>)
     add_test(NAME cerbo_codec COMMAND ${Python3_EXECUTABLE}

@@ -99,6 +99,11 @@ static void test_requests(void) {
     uint8_t request[3]; little(request,N2K_PGN_PRODUCT,3);
     single(&n,N2K_PGN_REQUEST,90,14,request,3,300); n2k_poll(&n,300);
     CHECK(w.count==20 && w.frames[0].data[1]==134);
+    /* A request padded to 8 bytes is answered as well; shorter than 3 bytes is malformed. */
+    uint8_t padded[8]; memset(padded,255,8); little(padded,N2K_PGN_PRODUCT,3); w.count=0;
+    single(&n,N2K_PGN_REQUEST,90,14,padded,8,302); n2k_poll(&n,302); CHECK(w.count==20);
+    uint32_t bad=n.stats.malformed; single(&n,N2K_PGN_REQUEST,90,14,padded,2,303); CHECK(n.stats.malformed==bad+1);
+    w.count=0;
     n2k_message decoded; n2k_decode_id(w.frames[0].id,&decoded); CHECK(decoded.pgn==N2K_PGN_PRODUCT);
     w.count=0; little(request,12345,3);
     single(&n,N2K_PGN_REQUEST,90,255,request,3,310); n2k_poll(&n,310); CHECK(w.count==0);
