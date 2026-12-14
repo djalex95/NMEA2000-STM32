@@ -428,6 +428,16 @@ feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([0xFF, 1, 2, 0, 0, 30, 0, 0]))
 eq(svc["/SwitchableOutput/1/Dimming"], 30,
    "die Meldung des Knotens gewinnt gegen den Befehl")
 
+# Der Knoten lehnt ab (z. B. Ausgaenge gesperrt) und meldet unveraendert
+# "aus": das GUI darf nicht auf "ein" stehen bleiben, obwohl sich am
+# gemeldeten Zustand nichts geaendert hat (am Cerbo gesehen 14.12.2026).
+feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([0xFF, 1, 0, 0, 0, 30, 0, 0]))
+svc.gui_write("/SwitchableOutput/1/State", 1)
+svc.gui_write("/SwitchableOutput/1/Dimming", 80)
+feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([0xFF, 1, 0, 0, 0, 30, 0, 0]))
+eq(svc["/SwitchableOutput/1/State"], 0, "abgelehntes Einschalten springt zurueck")
+eq(svc["/SwitchableOutput/1/Dimming"], 30, "abgelehnte Helligkeit springt zurueck")
+
 # Ohne eigene Busadresse wird gar nicht erst gesendet.
 d.iface._claimed = False
 d.iface.sock.sent = []

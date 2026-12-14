@@ -441,12 +441,15 @@ class DimmerNode(object):
         # trotzdem seine Meldung - nur so bleibt das GUI ehrlich.
         self._pending.pop(cid, None)
 
+        # Mit dem D-Bus-Wert vergleichen, nicht nur mit dem Cache: ein
+        # GUI-Schreibzugriff setzt den D-Bus-Wert sofort. Lehnt der Knoten
+        # ab und meldet unveraendert, muss der Wert trotzdem zurueck.
         ch = self.channels[cid]
-        if ch["state"] != state:
+        if ch["state"] != state or self.service[p + "State"] != state:
             ch["state"] = state
             self.service[p + "State"] = state
             self.service[p + "Status"] = STATUS_ON if state else STATUS_OFF
-        if ch["duty"] != duty:
+        if ch["duty"] != duty or self.service[p + "Dimming"] != duty:
             ch["duty"] = duty
             self.service[p + "Dimming"] = duty
 

@@ -183,6 +183,12 @@ static bool listed(const n2k_node *n, uint32_t pgn) {
        pgn==N2K_PGN_MEASUREMENT) return n->identity.channels!=0;
     return true;
 }
+/* 126996 fixed text field (32 bytes): text, rest 0xFF. Zero padding from the identity arrays
+ * is not sent, receivers such as Venus OS keep NULs in the string. */
+static void fixed_text(uint8_t *out, const char *text) {
+    size_t i=0; for(; i<32 && text[i]; i++) out[i]=(uint8_t)text[i];
+    for(; i<32; i++) out[i]=0xFF;
+}
 static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
     n2k_message m=message(pgn,dst,0);
     switch(pgn) {
@@ -195,8 +201,8 @@ static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
         return true;
     case N2K_PGN_PRODUCT:
         m.len=134; put(m.data,2101,2); put(m.data+2,n->identity.product_code,2);
-        memcpy(m.data+4,n->identity.model,32); memcpy(m.data+36,n->identity.software,32);
-        memcpy(m.data+68,n->identity.model_version,32); memcpy(m.data+100,n->identity.serial,32);
+        fixed_text(m.data+4,n->identity.model); fixed_text(m.data+36,n->identity.software);
+        fixed_text(m.data+68,n->identity.model_version); fixed_text(m.data+100,n->identity.serial);
         m.data[132]=255; m.data[133]=255; /* not certified; LEN is board-specific */
         return n2k_send(n,&m);
     case N2K_PGN_CONFIG: {

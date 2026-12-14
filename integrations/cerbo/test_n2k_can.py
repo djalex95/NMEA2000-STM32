@@ -131,6 +131,12 @@ for f in frames:
     out = fp.feed(126996, 0x20, f) or out
 eq(out, payload, "wieder zusammengesetzt")
 
+# 126996 mit NUL-Auffuellung (Dimmer-FW bis 14.12.2026): keine NUL im Ergebnis
+pi = n2k.decode_product_information(bytes(4) + b"CAN LED Dimmer" + bytes(18) + b"0.2.0" + b"\xff" * 27
+                                    + b"1" + bytes(31) + b"6497EE9F" + b" " * 24 + b"\xff\xff")
+eq((pi["model_id"], pi["sw_version"], pi["model_version"], pi["serial"]),
+   ("CAN LED Dimmer", "0.2.0", "1", "6497EE9F"), "126996 Texte ohne Auffuellung")
+
 # Luecke: Frame 2 auslassen
 fp = n2k.FastPacket()
 got = None

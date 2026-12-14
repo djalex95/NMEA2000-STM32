@@ -99,6 +99,11 @@ static void test_requests(void) {
     uint8_t request[3]; little(request,N2K_PGN_PRODUCT,3);
     single(&n,N2K_PGN_REQUEST,90,14,request,3,300); n2k_poll(&n,300);
     CHECK(w.count==20 && w.frames[0].data[1]==134);
+    { /* fixed text fields: text, then 0xFF up to 32 bytes (no NUL padding) */
+        uint8_t p[140]; size_t k=0; for(int f=0;f<20;f++) for(int b=(f?1:2);b<8;b++) p[k++]=w.frames[f].data[b];
+        for(int field=0;field<4;field++) { const uint8_t *t=p+4+32*field;
+            for(size_t i=0;i<32;i++) CHECK(t[i]!=0); }
+        CHECK(p[4+31]==0xFF); }
     /* A request padded to 8 bytes is answered as well; shorter than 3 bytes is malformed. */
     uint8_t padded[8]; memset(padded,255,8); little(padded,N2K_PGN_PRODUCT,3); w.count=0;
     single(&n,N2K_PGN_REQUEST,90,14,padded,8,302); n2k_poll(&n,302); CHECK(w.count==20);

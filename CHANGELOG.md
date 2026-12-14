@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- 126996: text fields are padded with 0xFF instead of the NUL bytes from the
+  identity arrays; Venus OS kept the NULs and the D-Bus rejected the strings.
+- Cerbo driver: 126996 texts are cut at the first NUL as well; a refused GUI
+  command now falls back to the reported state even if that did not change.
 - HAL2 port: `n2k_hal2_tx_pending()` checks each TX buffer; HAL2 2.1.0 reports
   `HAL_FDCAN_TX_BUFFER_ALL` as pending only when all buffers are pending, so
   `n2k_hal2_cancel()` could report "nothing pending" too early.
