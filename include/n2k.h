@@ -95,6 +95,9 @@ typedef struct {
     uint8_t device_class, device_function, industry, channels;
     uint32_t dimmable_mask;
     uint32_t heartbeat_ms, report_ms;
+    /* 126996 Load Equivalency Number: bus current in 50 mA steps, 1 for a node
+     * not powered from the bus. 0 = not set, sent as 255 (not available). */
+    uint8_t load_equivalency;
     char model[32], software[32], model_version[32], serial[32];
     /* The application handles addressed proprietary PGNs 61184 (single frame) and
      * 126720 (fast packet, always reassembled) in the message callback. When true,

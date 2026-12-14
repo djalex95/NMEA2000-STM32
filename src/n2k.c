@@ -203,7 +203,8 @@ static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
         m.len=134; put(m.data,2101,2); put(m.data+2,n->identity.product_code,2);
         fixed_text(m.data+4,n->identity.model); fixed_text(m.data+36,n->identity.software);
         fixed_text(m.data+68,n->identity.model_version); fixed_text(m.data+100,n->identity.serial);
-        m.data[132]=255; m.data[133]=255; /* not certified; LEN is board-specific */
+        m.data[132]=255; /* not certified */
+        m.data[133]=n->identity.load_equivalency ? n->identity.load_equivalency : 255;
         return n2k_send(n,&m);
     case N2K_PGN_CONFIG: {
         const char *texts[]={n->settings.description1,n->settings.description2,"NMEA2000-STM32 experimental"};
