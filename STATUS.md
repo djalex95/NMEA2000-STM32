@@ -2,6 +2,12 @@
 
 Stand: 09.12.2026. Funktionsumfang in der `README.md`, Änderungen im `CHANGELOG.md`.
 
+## Stand 14.12.2026 – Branch `nmea-dev` (lokal, nicht gepusht)
+
+- Bibliothek: Prüfskript `tools/n2k_check.py` (PCAN) und Simulator `tests/n2k_sim.c`; ausgelöste Kanäle als Error in 127501; Geräte- und Systeminstanz per 126208 auf 60928; 126996 mit 0xFF aufgefüllt und LEN aus der Identität; HAL2-Port prüft jeden TX-Puffer. Am echten Bus mit dem LED-Dimmer-Prototyp und einem Cerbo-Testplatz (Venus OS v3.85) geprüft.
+- Cerbo-Treiber `integrations/cerbo` 1.13, läuft auf dem Testplatz: Gerätename vom Knoten; beim CAN LED Dimmer Kanalfunktion (DimMode), Auslösestrom (FuseRating), Hardware-Schwelle (nur Anzeige), Kanalnamen (im Knoten, bis 10 Byte), Startverhalten (StartupState) und Status „Tripped“ bei ausgelöstem Kanal. Treibertests 223/223, `test_n2k_can.py` 140/140. Details in `integrations/cerbo/README.md` und `CHANGELOG.md`.
+- Offen: Push durch Alex, danach CI-Referenz der LED_DIMMER_FW anheben.
+
 ## Git
 
 - `main` = `24b249d` („Dokumentation projektneutral formuliert“), gepusht; keine offenen Änderungen.
