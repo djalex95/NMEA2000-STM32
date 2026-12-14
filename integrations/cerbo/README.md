@@ -331,7 +331,7 @@ Direkt an `dbus_n2k_dimmer.py`, für den Vordergrundlauf:
 | `--group "Beleuchtung"` | Gruppenname. Gleiche Gruppe = eine Karte im Switch-Panel. |
 | `--service-class switch\|dcload\|both` | Dienstklasse, siehe oben |
 | `--only 14` | nur diese Quelladressen bedienen, mehrfach angebbar |
-| `--write-name` | `/CustomName` zusätzlich per 126208 in den Knoten schreiben |
+| `--no-write-name` | `/CustomName` nicht per 126208 in den Knoten schreiben. Standard ist schreiben: der Knoten führt den Namen (gilt dort auch für BLE), das GUI zeigt immer seinen Namen, 126998 wird alle 30 s nachgefragt |
 | `--session-bus` | zum Testen auf dem Session-Bus statt dem System-Bus |
 | `-d` | ausführliches Log |
 

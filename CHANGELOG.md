@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Cerbo driver 1.6: the node owns the name. /CustomName always shows Installation
+  Description 1, GUI edits are written to the node by default (`--no-write-name`
+  to turn off), 126998 is requested every 30 s and 1 s after a write.
+- 126996: Load Equivalency Number from `identity.load_equivalency`.
 - 126996: text fields are padded with 0xFF instead of the NUL bytes from the
   identity arrays; Venus OS kept the NULs and the D-Bus rejected the strings.
 - Cerbo driver: 126996 texts are cut at the first NUL as well; a refused GUI

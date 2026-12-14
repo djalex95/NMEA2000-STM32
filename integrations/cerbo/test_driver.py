@@ -13,6 +13,7 @@ laesst sich der ganze Weg pruefen, auf den es ankommt:
 """
 
 import struct
+import time
 import sys
 import types
 
@@ -249,7 +250,7 @@ def build_driver(**over):
         socket=lambda *a, **kw: FakeSocket(), AF_CAN=29, SOCK_RAW=3)
     args = types.SimpleNamespace(
         channel="can0", address=200, base_instance=50,
-        group="Beleuchtung", only=None, write_name=False,
+        group="Beleuchtung", only=None, write_name=True,
         service_class="switch", system_bus=True, debug=False)
     for k, v in over.items():
         setattr(args, k, v)
@@ -549,11 +550,50 @@ for f in n2k.fastpacket_frames(cfg, 1):
     feed(d, n2k.PGN_CONFIGURATION_INFO, 14, f, prio=6)
 eq(svc["/CustomName"], "NAME TEST", "CustomName aus 126998")
 
-# Ein im GUI gesetzter Name darf nicht ueberschrieben werden.
-svc["/CustomName"] = "Salon"
-for f in n2k.fastpacket_frames(cfg, 2):
+# Der Knoten fuehrt den Namen (gilt auch fuer BLE): eine Aenderung am
+# Knoten, z. B. per App, kommt ins GUI.
+cfg2 = bytes([11, 1]) + b"Salon BLE" + bytes([2, 1]) + bytes([2, 1])
+for f in n2k.fastpacket_frames(cfg2, 2):
     feed(d, n2k.PGN_CONFIGURATION_INFO, 14, f, prio=6)
-eq(svc["/CustomName"], "Salon", "GUI-Name bleibt stehen")
+eq(svc["/CustomName"], "Salon BLE", "Name vom Knoten kommt ins GUI")
+
+# Ein leerer Name im Knoten loescht den GUI-Namen nicht.
+cfg3 = bytes([2, 1]) + bytes([2, 1]) + bytes([2, 1])
+for f in n2k.fastpacket_frames(cfg3, 3):
+    feed(d, n2k.PGN_CONFIGURATION_INFO, 14, f, prio=6)
+eq(svc["/CustomName"], "Salon BLE", "leerer Knotenname aendert nichts")
+
+# Im GUI geaendert: geht per 126208 in den Knoten (Standard), und bald
+# danach wird 126998 nachgefragt.
+node = list(d.nodes.values())[0]
+d.iface.sock.sent = []
+svc.gui_write("/CustomName", "Kombuese")
+fp = n2k.FastPacket()
+cmd = None
+for m in sent_messages(d.iface.sock):
+    if m[0] == n2k.PGN_GROUP_FUNCTION and m[3] == 14:
+        cmd = fp.feed(n2k.PGN_GROUP_FUNCTION, m[2], m[4]) or cmd
+check(cmd is not None and cmd[0] == 1 and
+      int.from_bytes(cmd[1:4], "little") == n2k.PGN_CONFIGURATION_INFO and
+      cmd.endswith(b"Kombuese"), "Name per 126208 an den Knoten")
+d.iface.sock.sent = []
+node.private_tick(time.monotonic() + 1.5)
+reqs = [m for m in sent_messages(d.iface.sock) if m[0] == n2k.PGN_ISO_REQUEST
+        and m[3] == 14 and int.from_bytes(m[4][:3], "little") == n2k.PGN_CONFIGURATION_INFO]
+eq(len(reqs), 1, "126998 kurz nach dem Schreiben nachgefragt")
+# Der Knoten lehnt ab und meldet weiter seinen Namen: GUI springt zurueck.
+for f in n2k.fastpacket_frames(cfg2, 4):
+    feed(d, n2k.PGN_CONFIGURATION_INFO, 14, f, prio=6)
+eq(svc["/CustomName"], "Salon BLE", "abgelehnter Name springt zurueck")
+d.iface.sock.sent = []
+node.private_tick(time.monotonic() + 3.0)
+eq(len([m for m in sent_messages(d.iface.sock) if m[0] == n2k.PGN_ISO_REQUEST
+        and int.from_bytes(m[4][:3], "little") == n2k.PGN_CONFIGURATION_INFO]), 0,
+   "danach erst wieder nach 30 s")
+node.private_tick(time.monotonic() + 32.0)
+check(any(m[0] == n2k.PGN_ISO_REQUEST and int.from_bytes(m[4][:3], "little")
+          == n2k.PGN_CONFIGURATION_INFO for m in sent_messages(d.iface.sock)),
+      "126998 alle 30 s nachgefragt")
 
 # ==========================================================================
 section("Adresswechsel des Knotens")

@@ -62,7 +62,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.5"
+VERSION = "1.6"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -87,6 +87,7 @@ VALID_TYPES = (1 << OUTPUT_TYPE_TOGGLE) | (1 << OUTPUT_TYPE_DIMMABLE)
 # Ein Knoten gilt als weg, wenn er so lange kein 127500 mehr geschickt
 # hat. Der Referenzknoten sendet alle 4 s, der Maretron CLMD16 alle 1,5 s.
 NODE_TIMEOUT = 30.0
+NAME_POLL_SECONDS = 30.0   # 126998 nachfragen, Name kann sich am Knoten aendern
 
 # Bevor der Dienst auf den D-Bus geht, hoeren wir erst so lange zu und
 # sammeln alle Kanaele ein.
@@ -169,6 +170,7 @@ class DimmerNode(object):
         self._private_pending = {}
         self._private_seq = 0
         self._private_poll_at = 0.0
+        self._name_poll_at = time.monotonic()  # 126998 kam schon beim Sammeln
         self._pending = {}              # was wir gerade befohlen haben
         self.product_name = "NMEA 2000 Dimmer"
         self.firmware = "?"
@@ -569,15 +571,18 @@ class DimmerNode(object):
     def on_configuration_info(self, fields):
         """Installation Description #1 ist am GX der 'Custom Name'.
 
-        Wir uebernehmen ihn nur, solange im GUI noch keiner gesetzt ist -
-        was der Benutzer hier eintippt, gehoert ihm.
+        Der Knoten fuehrt den Namen: er gilt dort auch fuer BLE und fuer
+        jedes andere Geraet am Bus. Das GUI zeigt also immer seinen Namen;
+        was im GUI eingetippt wird, geht per 126208 in den Knoten und kommt
+        ueber diese Meldung zurueck (oder eben nicht, wenn er ablehnt).
+        Ein leerer Name im Knoten ueberschreibt einen vorhandenen nicht.
         """
-        if not fields:
+        if not fields or not fields[0]:
             return
         if self.service is None:
             self.custom_name = fields[0]
             return
-        if not self.service["/CustomName"]:
+        if self.service["/CustomName"] != fields[0]:
             self.service["/CustomName"] = fields[0]
 
     def set_address(self, src):
@@ -696,6 +701,13 @@ class DimmerNode(object):
                 if op == 1:
                     self.service[p + "Settings/ResetFault"] = 0
                     self.service[p + "ResetFaultResult"] = -1
+        # Der Name kann sich auch am Knoten aendern (BLE-App, anderes
+        # Geraet am Bus). 126998 sendet er nur auf Anfrage, also nachfragen.
+        if self.iface.claimed and now - self._name_poll_at >= NAME_POLL_SECONDS:
+            self._name_poll_at = now
+            self.iface.send(n2k.PGN_ISO_REQUEST,
+                            n2k.PGN_CONFIGURATION_INFO.to_bytes(4, "little")[:3],
+                            priority=6, dst=self.src)
         if self._private_supported() and now - self._private_poll_at >= 2.0:
             self._private_poll_at = now
             for cid in self.channels:
@@ -758,6 +770,9 @@ class DimmerNode(object):
         """
         if not self.args.write_name or not value:
             return True
+        # Antwort des Knotens bald nachfragen: so steht nach einer
+        # Ablehnung wieder sein Name im GUI.
+        self._name_poll_at = time.monotonic() - NAME_POLL_SECONDS + 1.0
         text = str(value).encode("ascii", "replace")[:70]
         payload = bytearray([0x01])
         payload += n2k.PGN_CONFIGURATION_INFO.to_bytes(4, "little")[:3]
@@ -968,9 +983,11 @@ def main():
                    help="Hardware-Relais als NAME_HEX:KANAL markieren; mehrfach angebbar")
     p.add_argument("--only", type=int, action="append",
                    help="nur diese Quelladressen bedienen, mehrfach angebbar")
-    p.add_argument("--write-name", action="store_true",
-                   help="/CustomName zusaetzlich per 126208 in den Knoten "
-                        "schreiben (Installation Description #1)")
+    p.add_argument("--write-name", action="store_true", default=True,
+                   help="/CustomName per 126208 in den Knoten schreiben "
+                        "(Installation Description #1); Standard")
+    p.add_argument("--no-write-name", dest="write_name", action="store_false",
+                   help="im GUI geaenderte Namen nicht in den Knoten schreiben")
     p.add_argument("--session-bus", dest="system_bus", action="store_false",
                    help="zum Testen auf dem Session-Bus laufen")
     p.add_argument("-d", "--debug", action="store_true")

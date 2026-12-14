@@ -37,6 +37,6 @@ SERVICE_CLASS=switch
 # Zusaetzliche Argumente:
 #   -d            ausfuehrliches Log
 #   --only 14     nur diese Quelladressen bedienen
-#   --write-name  /CustomName per 126208 in den Knoten schreiben
+#   --no-write-name  /CustomName NICHT in den Knoten schreiben (Standard: schreiben)
 #   --relay-channel C03C8C00FF400001:0  Hardware-Relais, nach NAME statt CAN-Adresse
 EXTRA=""
