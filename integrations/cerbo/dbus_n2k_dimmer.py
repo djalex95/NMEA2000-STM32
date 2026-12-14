@@ -40,6 +40,7 @@ Getestet gegen STM32-Knoten mit der Bibliothek NMEA2000-STM32.
 import argparse
 import logging
 import os
+import struct
 import sys
 import time
 
@@ -62,7 +63,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.6"
+VERSION = "1.7"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -88,6 +89,13 @@ VALID_TYPES = (1 << OUTPUT_TYPE_TOGGLE) | (1 << OUTPUT_TYPE_DIMMABLE)
 # hat. Der Referenzknoten sendet alle 4 s, der Maretron CLMD16 alle 1,5 s.
 NODE_TIMEOUT = 30.0
 NAME_POLL_SECONDS = 30.0   # 126998 nachfragen, Name kann sich am Knoten aendern
+CONFIG_POLL_SECONDS = 30.0 # Kanalkonfiguration nachfragen (Schema 1, Op 4/6)
+
+# Kanalkonfiguration im Knoten (CAN LED Dimmer, Schema 1 auf 126720, siehe
+# docs/CAN_INTEGRATION.md der Firmware). Gleiche Bits wie BLE GET_CONFIG.
+CFG_ENABLED, CFG_BOOT_MAX, CFG_LINEAR, CFG_ON_OFF = 1, 2, 4, 8
+OP_GET_CONFIG, OP_SET_CONFIG, OP_GET_HW_TRIP, OP_SET_HW_TRIP = 4, 5, 6, 7
+TRIP_MIN_MA, TRIP_MAX_MA, HW_TRIP_MIN_MA, HW_TRIP_MAX_MA = 500, 9500, 2500, 9500
 
 # Bevor der Dienst auf den D-Bus geht, hoeren wir erst so lange zu und
 # sammeln alle Kanaele ein.
@@ -171,6 +179,10 @@ class DimmerNode(object):
         self._private_seq = 0
         self._private_poll_at = 0.0
         self._name_poll_at = time.monotonic()  # 126998 kam schon beim Sammeln
+        self._config = {}               # connection id -> {flags, low, trip, hw} aus dem Knoten
+        self._hw_trip = None            # Hardware-Ausloesestrom in mA
+        self._cfg_pending = {}          # (op, cid) -> (seq, gesendet)
+        self._cfg_poll_at = 0.0
         self._pending = {}              # was wir gerade befohlen haben
         self.product_name = "NMEA 2000 Dimmer"
         self.firmware = "?"
@@ -305,6 +317,9 @@ class DimmerNode(object):
         self._add_common(s, instance, conn)
         s.add_path("/CustomName", self.custom_name, writeable=True,
                    onchangecallback=self._on_custom_name)
+        s.add_path("/Settings/HardwareTripCurrent", None, writeable=True,
+                   gettextcallback=lambda _p, v: "-" if v is None else "%.1f A" % v,
+                   onchangecallback=self._on_hw_trip_write)
         s.add_path("/State", MODULE_STATE_CONNECTED)
         if self._dc_on_main:
             self._add_dc_paths(s)
@@ -401,6 +416,14 @@ class DimmerNode(object):
                    valuetype=int, onchangecallback=self._on_type)
         s.add_path(p + "Settings/ValidTypes",
                    (1 << OUTPUT_TYPE_TOGGLE) if self._is_relay(cid) else VALID_TYPES)
+        # Nur bei Knoten mit Konfiguration ueber CAN (CAN LED Dimmer 0.2):
+        # Werte kommen aus dem Knoten, Schreiben geht in den Knoten.
+        s.add_path(p + "Settings/DimmingCurve", None, writeable=True,
+                   gettextcallback=lambda _p, v: {0: "CIE 1931", 1: "linear"}.get(v, "-"),
+                   onchangecallback=self._on_config_write)
+        s.add_path(p + "Settings/TripCurrent", None, writeable=True,
+                   gettextcallback=lambda _p, v: "-" if v is None else "%.1f A" % v,
+                   onchangecallback=self._on_config_write)
         s.add_path(p + "Settings/DimmingMin", 0)
         s.add_path(p + "Settings/DimmingMax", 100)
         s.add_path(p + "Settings/StepSize", 1)
@@ -614,10 +637,13 @@ class DimmerNode(object):
             # Als reiner Ein/Aus-Schalter soll "ein" auch volle Helligkeit
             # heissen. Sonst schaltet man ein und es passiert fast nichts,
             # weil der Kanal noch auf 5 % steht.
-            duty = 100 if (toggle and on and not self._is_relay(cid)) else None
+            # Relais und Ein/Aus-Kanaele des Knotens schalten selbst auf
+            # 100 %: dort nehmen sie kein Duty-Feld an (127500 nicht dimmbar).
+            duty = 100 if (toggle and on and not self._is_relay(cid)
+                           and not self._node_on_off(cid)) else None
             ok = self._send_command(cid, state=state, duty=duty)
         elif what == "Dimming":
-            if self._is_relay(cid):
+            if self._is_relay(cid) or self._node_on_off(cid):
                 return False
             duty = max(0, min(100, int(value)))
             # Ein Zug am Regler soll den Kanal auch einschalten. Sonst
@@ -655,6 +681,112 @@ class DimmerNode(object):
             return False
         self._private_pending[cid] = (op, self._private_seq, time.monotonic())
         return True
+
+    # -- Kanalkonfiguration im Knoten (Schema 1, Op 4..7 auf 126720) --------
+    def _vendor(self):
+        return ((self.name64 >> 21) & 2047) | 0x1800 | (((self.name64 >> 60) & 7) << 13)
+
+    def _send_config(self, op, cid, args=b""):
+        if not self._private_supported() or not self.iface.claimed:
+            return False
+        self._private_seq = (self._private_seq + 1) & 255
+        payload = self._vendor().to_bytes(2, "little") + \
+            bytes([1, op, cid, self._private_seq]) + bytes(args)
+        if not self.iface.send(n2k.PGN_PROPRIETARY_FAST, payload, priority=6, dst=self.src):
+            return False
+        self._cfg_pending[(op, cid)] = (self._private_seq, time.monotonic())
+        return True
+
+    def _node_on_off(self, cid):
+        """Kanal ist im Knoten als Ein/Aus konfiguriert (Op 4)."""
+        cfg = self._config.get(cid)
+        return cfg is not None and bool(cfg["flags"] & CFG_ON_OFF)
+
+    def _send_set_config(self, cid, flags, low, trip):
+        return self._send_config(OP_SET_CONFIG, cid, struct.pack("<BHH", flags, low, trip))
+
+    def _on_config_write(self, path, value):
+        try:
+            cid = int(path.strip("/").split("/")[1])
+        except (IndexError, ValueError):
+            return False
+        cfg = self._config.get(cid)
+        if cfg is None or value is None:
+            return False
+        flags, trip = cfg["flags"], cfg["trip"]
+        try:
+            if path.endswith("/DimmingCurve"):
+                if int(value) not in (0, 1):
+                    return False
+                flags = flags | CFG_LINEAR if int(value) else flags & ~CFG_LINEAR
+            else:
+                trip = int(round(float(value) * 10)) * 100
+                if not TRIP_MIN_MA <= trip <= min(TRIP_MAX_MA, cfg["hw"]):
+                    return False
+        except (TypeError, ValueError):
+            return False
+        return self._send_set_config(cid, flags, cfg["low"], trip)
+
+    def _on_hw_trip_write(self, path, value):
+        try:
+            ma = int(round(float(value) * 10)) * 100
+        except (TypeError, ValueError):
+            return False
+        if not HW_TRIP_MIN_MA <= ma <= HW_TRIP_MAX_MA or \
+                any(c["trip"] > ma for c in self._config.values()):
+            return False
+        return self._send_config(OP_SET_HW_TRIP, 0, struct.pack("<H", ma))
+
+    def on_config_reply(self, payload):
+        """Antwort auf Op 4..7: Werte des Knotens ins GUI, auch nach Ablehnung."""
+        if len(payload) < 7 or not self._private_supported():
+            return
+        if int.from_bytes(payload[:2], "little") != self._vendor() or payload[2] != 1:
+            return
+        op, cid = payload[3] & 0x7F, payload[4]
+        pending = self._cfg_pending.get((op, cid if op <= OP_SET_CONFIG else 0))
+        if not payload[3] & 0x80 or not pending or payload[5] != pending[0]:
+            return
+        self._cfg_pending.pop((op, cid if op <= OP_SET_CONFIG else 0))
+        if payload[6] != 0:
+            log.info("Adresse %d: Konfiguration Op %d Kanal %d abgelehnt (%d)",
+                     self.src, op, cid, payload[6])
+        if op <= OP_SET_CONFIG and len(payload) >= 14:
+            flags, low, trip, hw = struct.unpack_from("<BHHH", payload, 7)
+            self._config[cid] = {"flags": flags, "low": low, "trip": trip, "hw": hw}
+            self._apply_hw_trip(hw)
+            if self.service is None or cid not in self.channels:
+                return
+            p = "/SwitchableOutput/%d/" % cid
+            ctype = OUTPUT_TYPE_TOGGLE if flags & CFG_ON_OFF else OUTPUT_TYPE_DIMMABLE
+            if self._is_relay(cid):
+                ctype = OUTPUT_TYPE_TOGGLE
+            self.channels[cid]["type"] = ctype
+            if self.service[p + "Settings/Type"] != ctype:
+                self.service[p + "Settings/Type"] = ctype
+            self.service[p + "Settings/DimmingCurve"] = 1 if flags & CFG_LINEAR else 0
+            self.service[p + "Settings/TripCurrent"] = trip / 1000.0
+        elif op >= OP_GET_HW_TRIP and len(payload) >= 9:
+            self._apply_hw_trip(struct.unpack_from("<H", payload, 7)[0])
+
+    def _apply_hw_trip(self, ma):
+        self._hw_trip = ma
+        if self.service is not None:
+            self.service["/Settings/HardwareTripCurrent"] = ma / 1000.0
+
+    def _config_tick(self, now):
+        for key, (seq, started) in list(self._cfg_pending.items()):
+            if now - started >= 3.0:
+                self._cfg_pending.pop(key)
+                # Abgelehnt oder verloren: Anzeige wieder auf den Stand des Knotens.
+                self._cfg_poll_at = 0.0
+        if not self._private_supported() or not self.iface.claimed or \
+                now - self._cfg_poll_at < CONFIG_POLL_SECONDS:
+            return
+        self._cfg_poll_at = now
+        for cid in sorted(self.channels):
+            self._send_config(OP_GET_CONFIG, cid)
+        self._send_config(OP_GET_HW_TRIP, 0)
 
     def _on_reset_fault(self, path, value):
         try:
@@ -701,6 +833,7 @@ class DimmerNode(object):
                 if op == 1:
                     self.service[p + "Settings/ResetFault"] = 0
                     self.service[p + "ResetFaultResult"] = -1
+        self._config_tick(now)
         # Der Name kann sich auch am Knoten aendern (BLE-App, anderes
         # Geraet am Bus). 126998 sendet er nur auf Anfrage, also nachfragen.
         if self.iface.claimed and now - self._name_poll_at >= NAME_POLL_SECONDS:
@@ -744,6 +877,16 @@ class DimmerNode(object):
 
         if self._is_relay(cid) and ctype != OUTPUT_TYPE_TOGGLE:
             return False
+
+        # Knoten mit eigener Kanalfunktion: dort umschalten, die Antwort
+        # setzt Typ und Anzeige. Die Firmware behaelt LAST selbst.
+        if self._private_supported():
+            cfg = self._config.get(cid)
+            if cfg is None:
+                return False
+            flags = cfg["flags"] | CFG_ON_OFF if ctype == OUTPUT_TYPE_TOGGLE \
+                else cfg["flags"] & ~CFG_ON_OFF
+            return self._send_set_config(cid, flags, cfg["low"], cfg["trip"])
 
         before = ch.get("type")
         ch["type"] = ctype
@@ -938,6 +1081,9 @@ class Driver(object):
         if pgn == 61184:
             if dst == self.iface.address:
                 node.on_private_reply(payload)
+        elif pgn == n2k.PGN_PROPRIETARY_FAST:
+            if dst == self.iface.address:
+                node.on_config_reply(payload)
         elif pgn == n2k.PGN_LOAD_MEASUREMENT:
             d = n2k.decode_load_measurement(payload)
             if d:

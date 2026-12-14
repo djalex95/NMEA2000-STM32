@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Cerbo driver 1.7: channel configuration of the CAN LED Dimmer (0.2.x) over
+  schema 1 ops 4..7 on PGN 126720 (addressed fast packet). Settings/Type
+  (on/off or dimmer), Settings/DimmingCurve, Settings/TripCurrent per channel and
+  /Settings/HardwareTripCurrent come from the node every 30 s and GUI writes go to
+  the node; a refused write falls back to the node's value. On/off channels are
+  switched with State only (no duty field) and refuse Dimming.
 - Cerbo driver 1.6: the node owns the name. /CustomName always shows Installation
   Description 1, GUI edits are written to the node by default (`--no-write-name`
   to turn off), 126998 is requested every 30 s and 1 s after a write.

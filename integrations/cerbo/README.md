@@ -402,3 +402,18 @@ Das Wire-Format ist in der Firmware-Dokumentation des jeweiligen Geraets
 beschrieben. Der Treiber erkennt solche Knoten derzeit an Modell und
 Softwareversion (`_private_supported()` im Treiber). Nicht mit einem standardisierten NMEA-Reset
 oder einem funktionierenden Update-Bootloader verwechseln.
+
+## Optional: Kanalkonfiguration im Knoten (Treiber 1.7)
+
+Beim CAN LED Dimmer (Firmware 0.2.x) fuehrt der Knoten Kanalfunktion und
+Ausloesestroeme. Der Treiber liest sie alle 30 s (Schema 1, Op 4 und 6 auf PGN
+126720) und schreibt Aenderungen aus dem GUI in den Knoten (Op 5 und 7):
+
+* `/SwitchableOutput/<cid>/Settings/Type`: 1 Ein/Aus, 2 Dimmer (Flag ON_OFF im Knoten).
+* `/SwitchableOutput/<cid>/Settings/DimmingCurve`: 0 CIE 1931, 1 linear.
+* `/SwitchableOutput/<cid>/Settings/TripCurrent`: Ausloesestrom in A (0,5 bis HW-Schwelle).
+* `/Settings/HardwareTripCurrent`: gemeinsame Hardware-Schwelle in A (2,5–9,5).
+
+Lehnt der Knoten ab, zeigt das GUI wieder seinen Wert. Ein/Aus-Kanaele werden nur
+mit State geschaltet (der Knoten gibt dann 100 % aus); Dimming wird abgelehnt.
+Kurve und Ausloesestroeme haben in der Standard-GUI noch keine eigene Seite.

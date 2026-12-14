@@ -851,6 +851,77 @@ node.private_tick(node._private_pending[0][2] + 4.0)
 eq(svc["/SwitchableOutput/0/ResetFaultResult"], -1, "Missing ACK gives timeout")
 eq(svc[path], 0, "Timeout clears trigger")
 
+# ==========================================================================
+section("Kanalkonfiguration im Knoten (Op 4..7 auf 126720)")
+node._cfg_pending.clear()
+
+
+def fp_sent(pgn):
+    """Gesendete Fast-Packet-Nachrichten einer PGN, zusammengesetzt."""
+    fp = n2k.FastPacket()
+    out = []
+    for m in sent_messages(d.iface.sock):
+        if m[0] == pgn:
+            got = fp.feed(m[0], m[2], m[4], dst=m[3])
+            if got:
+                out.append(got)
+    return out
+
+
+def feed_fast(pgn, payload, seq):
+    for f in n2k.fastpacket_frames(bytes(payload), seq):
+        feed(d, pgn, 14, f, prio=6, dst=d.iface.address)
+
+
+d.iface.sock.sent = []
+node._cfg_poll_at = 0.0
+node.private_tick(time.monotonic())
+reqs = fp_sent(n2k.PGN_PROPRIETARY_FAST)
+eq(sorted((r[3], r[4]) for r in reqs), [(4, 0), (6, 0)], "GET_CONFIG je Kanal und GET_HW_TRIP")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/Type", 1), 2, "Typ erst nach bekannter Konfiguration")
+get = [r for r in reqs if r[3] == 4][0]
+reply = bytearray(get[:6])
+reply[3] = 0x84
+reply += bytes([0, drv.CFG_ENABLED | drv.CFG_ON_OFF]) + struct.pack("<HHH", 500, 3000, 6000)
+feed_fast(n2k.PGN_PROPRIETARY_FAST, reply, 1)
+eq(svc["/SwitchableOutput/0/Settings/Type"], 1, "Ein/Aus aus dem Knoten")
+# Einschalten eines Ein/Aus-Kanals: nur State, kein Duty-Feld (Knoten lehnt das ab)
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/State", 1), 0, "Ein/Aus-Kanal einschalten")
+gf = fp_sent(n2k.PGN_GROUP_FUNCTION)[-1]
+eq(gf[5], 2, "nur Kanal und State")
+eq(svc.gui_write("/SwitchableOutput/0/Dimming", 40), 2, "Dimmen eines Ein/Aus-Kanals abgelehnt")
+feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([255, 0, 0, 0, 0, 255, 0, 0]))
+eq(svc["/SwitchableOutput/0/Settings/DimmingCurve"], 0, "Kurve CIE aus dem Knoten")
+eq(svc["/SwitchableOutput/0/Settings/TripCurrent"], 3.0, "Ausloesestrom aus dem Knoten")
+eq(svc["/Settings/HardwareTripCurrent"], 6.0, "HW-Schwelle aus dem Knoten")
+feed_fast(n2k.PGN_PROPRIETARY_FAST, reply, 2)
+eq(len(node._cfg_pending), 1, "Antwort ohne passende Anfrage ignoriert")
+
+# Im GUI auf Dimmer: SET_CONFIG ohne ON_OFF, Rest unveraendert
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/Settings/Type", 2), 0, "Typ geht an den Knoten")
+setc = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
+eq((setc[3], setc[4], len(setc)), (5, 0, 11), "SET_CONFIG Kanal 0")
+eq(struct.unpack_from("<BHH", setc, 6), (drv.CFG_ENABLED, 500, 3000), "nur ON_OFF geloescht")
+# Ausloesestrom ueber der HW-Schwelle wird gar nicht erst gesendet
+eq(svc.gui_write("/SwitchableOutput/0/Settings/TripCurrent", 6.5), 2, "ueber HW-Schwelle abgelehnt")
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/Settings/DimmingCurve", 1), 0, "Kurve linear")
+setl = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
+eq(setl[6] & drv.CFG_LINEAR, drv.CFG_LINEAR, "LINEAR gesetzt")
+# HW-Schwelle unter einem Kanalwert abgelehnt, sonst gesendet
+eq(svc.gui_write("/Settings/HardwareTripCurrent", 2.5), 2, "HW-Schwelle unter Kanalwert")
+d.iface.sock.sent = []
+eq(svc.gui_write("/Settings/HardwareTripCurrent", 9.5), 0, "HW-Schwelle gesendet")
+seth = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
+eq((seth[3], struct.unpack_from("<H", seth, 6)[0]), (7, 9500), "SET_HW_TRIP 9500 mA")
+hrep = bytearray(seth[:6])
+hrep[3] = 0x87
+hrep += bytes([1]) + struct.pack("<H", 6000)
+feed_fast(n2k.PGN_PROPRIETARY_FAST, hrep, 3)
+eq(svc["/Settings/HardwareTripCurrent"], 6.0, "abgelehnt: Wert des Knotens bleibt")
+
 print("\n" + "-" * 40)
 print("%d Pruefungen, %d Fehler" % (checks, fails))
 sys.exit(1 if fails else 0)
