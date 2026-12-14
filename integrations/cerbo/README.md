@@ -439,3 +439,8 @@ gui-v2 zeigt ihn auf jeder Kanalseite als "Startup switch state". -1 "Restore fr
 memory" = letzter Wert, 0 "Off" = alle Kanaele bleiben aus; "On" lehnt der Treiber ab.
 Der Knoten kennt nur einen Wert fuer alle Kanaele: Aendern auf einer Kanalseite
 aendert alle. Der HW-Schwellen-Eintrag hat `Settings/Adjustable` 0 (nur Anzeige).
+
+Ausgeloeste Kanaele (Treiber 1.13): meldet der Knoten in 127501 einen Fehler (2),
+steht `/SwitchableOutput/<cid>/Status` auf 0x02 "Tripped" (gui-v2: rot). Einmal
+einschalten loescht den Fehler im Knoten (Kanal bleibt aus), das zweite Einschalten
+schaltet ein.
