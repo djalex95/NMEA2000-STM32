@@ -63,7 +63,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.11"
+VERSION = "1.12"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -101,6 +101,11 @@ OP_GET_CONFIG, OP_SET_CONFIG, OP_GET_HW_TRIP, OP_SET_HW_TRIP = 4, 5, 6, 7
 OP_GET_NAME, OP_SET_NAME, OP_GET_START, OP_SET_START = 8, 9, 10, 11
 CHANNEL_OPS = (OP_GET_CONFIG, OP_SET_CONFIG, OP_GET_NAME, OP_SET_NAME)
 NODE_NAME_MAX = 10
+# Standardpfad Settings/StartupState (gui-v2 "Startup switch state"):
+# -1 aus dem Speicher, 0 aus, 1 ein. Der Knoten kennt nur "letzter Wert"
+# (-1) oder "alle aus" (0), und zwar fuer alle Kanaele gemeinsam.
+STARTUP_RESTORE, STARTUP_OFF = -1, 0
+STARTUP_TEXT = {-1: "Letzter Wert (alle Kanaele)", 0: "Aus (alle Kanaele)"}
 
 
 def _node_name_bytes(value):
@@ -213,6 +218,7 @@ class DimmerNode(object):
         self._hw_trip = None            # Hardware-Ausloesestrom in mA
         self._cfg_pending = {}          # (op, cid) -> (seq, gesendet)
         self._node_names = {}           # connection id -> Name im Knoten (nur Firmware mit Op 8/9)
+        self._start_state = None        # STARTUP_RESTORE/STARTUP_OFF aus dem Knoten (Op 10)
         self._cfg_poll_at = 0.0
         self._pending = {}              # was wir gerade befohlen haben
         self.product_name = "NMEA 2000 Dimmer"
@@ -361,6 +367,7 @@ class DimmerNode(object):
             s.add_path(hp + "Settings/ValidTypes", 0)
             s.add_path(hp + "Settings/FuseRating", None,
                        gettextcallback=_amps_text)
+            s.add_path(hp + "Settings/Adjustable", 0)  # gui-v2: nur Anzeige
         s.add_path("/State", MODULE_STATE_CONNECTED)
         if self._dc_on_main:
             self._add_dc_paths(s)
@@ -468,6 +475,11 @@ class DimmerNode(object):
         s.add_path(p + "Settings/FuseRating", None, writeable=True,
                    gettextcallback=_amps_text,
                    onchangecallback=self._on_config_write)
+        # Startverhalten: gilt im Knoten fuer alle Kanaele; leer (unsichtbar),
+        # bis der Knoten Op 10 beantwortet hat.
+        s.add_path(p + "Settings/StartupState", self._start_state, writeable=True,
+                   gettextcallback=lambda _p, v: STARTUP_TEXT.get(v, "-"),
+                   onchangecallback=self._on_start_write)
         s.add_path(p + "Settings/DimmingMin", 0)
         s.add_path(p + "Settings/DimmingMax", 100)
         s.add_path(p + "Settings/StepSize", 1)
@@ -788,6 +800,25 @@ class DimmerNode(object):
         self._store("name_%d" % cid, raw.decode("utf-8"))
         return True
 
+    def _on_start_write(self, path, value):
+        """Startverhalten an den Knoten (Op 11); "ein" kennt er nicht."""
+        try:
+            v = int(value)
+        except (TypeError, ValueError):
+            return False
+        if self._start_state is None or v not in (STARTUP_RESTORE, STARTUP_OFF):
+            return False
+        return self._send_config(OP_SET_START, 0, bytes([1 if v == STARTUP_OFF else 0]))
+
+    def _apply_start(self, start_off):
+        self._start_state = STARTUP_OFF if start_off else STARTUP_RESTORE
+        if self.service is None:
+            return
+        for cid in self.channels:
+            p = "/SwitchableOutput/%d/Settings/StartupState" % cid
+            if self.service[p] != self._start_state:
+                self.service[p] = self._start_state
+
     def _apply_node_name(self, cid, raw):
         name = bytes(raw).decode("utf-8", "replace")
         local = self._setting("name_%d" % cid, "") or ""
@@ -847,6 +878,9 @@ class DimmerNode(object):
             # Name wie bisher nur am GX.
             if payload[6] == 0 or cid in self._node_names:
                 self._apply_node_name(cid, payload[7:])
+        elif op in (OP_GET_START, OP_SET_START) and len(payload) >= 8 and \
+                (payload[6] == 0 or self._start_state is not None) and payload[7] <= 1:
+            self._apply_start(payload[7])
 
     def _apply_hw_trip(self, ma):
         self._hw_trip = ma
@@ -870,6 +904,7 @@ class DimmerNode(object):
             self._send_config(OP_GET_CONFIG, cid)
             self._send_config(OP_GET_NAME, cid)
         self._send_config(OP_GET_HW_TRIP, 0)
+        self._send_config(OP_GET_START, 0)
 
     def _on_reset_fault(self, path, value):
         try:

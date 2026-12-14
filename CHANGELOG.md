@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Cerbo driver 1.12: start behaviour of the CAN LED Dimmer on the standard path
+  Settings/StartupState (gui-v2 "Startup switch state"): -1 restore = last value,
+  0 = all off, 1 (on) is refused; one value for all channels (ops 10/11). The
+  hardware trip entry gets Settings/Adjustable 0 so gui-v2 shows it read-only.
 - Cerbo driver 1.11: channel names live in the node (firmware with schema 1
   ops 8/9): Settings/CustomName mirrors the node, writes go to the node (max
   10 bytes UTF-8, no control characters, longer is refused); a name kept only on

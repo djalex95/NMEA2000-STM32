@@ -433,3 +433,9 @@ des Knotens (alle 30 s nachgefragt), Aenderungen im GUI gehen in den Knoten;
 zu lange Namen lehnt der Treiber ab. Hat der Knoten noch keinen Namen, schreibt
 der Treiber einmal den bisher nur am GX gespeicherten hinein, wenn er passt.
 Bei aelterer Firmware bleibt der Name wie bisher nur am GX.
+
+Startverhalten (Treiber 1.12): Standardpfad `/SwitchableOutput/<cid>/Settings/StartupState`,
+gui-v2 zeigt ihn auf jeder Kanalseite als "Startup switch state". -1 "Restore from
+memory" = letzter Wert, 0 "Off" = alle Kanaele bleiben aus; "On" lehnt der Treiber ab.
+Der Knoten kennt nur einen Wert fuer alle Kanaele: Aendern auf einer Kanalseite
+aendert alle. Der HW-Schwellen-Eintrag hat `Settings/Adjustable` 0 (nur Anzeige).

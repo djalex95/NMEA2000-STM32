@@ -877,7 +877,7 @@ d.iface.sock.sent = []
 node._cfg_poll_at = 0.0
 node.private_tick(time.monotonic())
 reqs = fp_sent(n2k.PGN_PROPRIETARY_FAST)
-eq(sorted((r[3], r[4]) for r in reqs), [(4, 0), (6, 0), (8, 0)], "GET_CONFIG und GET_NAME je Kanal, GET_HW_TRIP")
+eq(sorted((r[3], r[4]) for r in reqs), [(4, 0), (6, 0), (8, 0), (10, 0)], "GET_CONFIG und GET_NAME je Kanal, GET_HW_TRIP, GET_START")
 eq(svc.gui_write("/SwitchableOutput/0/Settings/Type", 1), 2, "Typ erst nach bekannter Konfiguration")
 get = [r for r in reqs if r[3] == 4][0]
 reply = bytearray(get[:6])
@@ -897,7 +897,7 @@ eq(svc["/SwitchableOutput/0/Settings/ValidTypes"], 2, "nur Toggle gueltig: Typ n
 eq(svc["/SwitchableOutput/0/Settings/FuseRating"], 3.0, "Ausloesestrom aus dem Knoten")
 eq(svc["/Settings/HardwareTripCurrent"], 6.0, "HW-Schwelle aus dem Knoten")
 feed_fast(n2k.PGN_PROPRIETARY_FAST, reply, 2)
-eq(len(node._cfg_pending), 2, "Antwort ohne passende Anfrage ignoriert (GET_HW_TRIP, GET_NAME offen)")
+eq(len(node._cfg_pending), 3, "Antwort ohne passende Anfrage ignoriert (GET_HW_TRIP, GET_NAME, GET_START offen)")
 
 # Im GUI auf Dimmer: SET_CONFIG ohne ON_OFF, Rest unveraendert
 d.iface.sock.sent = []
@@ -925,6 +925,22 @@ eq(svc.gui_write("/SwitchableOutput/0/Settings/FuseRating", 4), 0, "FuseRating 4
 eq(struct.unpack_from("<H", fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1], 9)[0], 4000, "4000 mA gesendet")
 # HW-Schwelle nur Anzeige
 eq(svc.gui_write("/Settings/HardwareTripCurrent", 9.5), 1, "HW-Schwelle nicht schreibbar")
+
+section("Startverhalten (Op 10/11, Settings/StartupState)")
+eq(svc["/SwitchableOutput/0/Settings/StartupState"], None, "leer bis zur Antwort: im GUI unsichtbar")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/StartupState", 0), 2, "vor der Antwort abgelehnt")
+gs = [r for r in reqs if r[3] == 10][0]
+srep = bytearray(gs[:6]); srep[3] = 0x8A; srep += bytes([0, 0])
+feed_fast(n2k.PGN_PROPRIETARY_FAST, srep, 7)
+eq(svc["/SwitchableOutput/0/Settings/StartupState"], -1, "LAST -> aus dem Speicher (-1)")
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/Settings/StartupState", 0), 0, "Aus geht an den Knoten")
+ss = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
+eq((ss[3], ss[4], bytes(ss[6:])), (11, 0, bytes([1])), "SET_START alle aus")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/StartupState", 1), 2, "Ein gibt es im Knoten nicht")
+sr = bytearray(ss[:6]); sr[3] = 0x8B; sr += bytes([0, 1])
+feed_fast(n2k.PGN_PROPRIETARY_FAST, sr, 8)
+eq(svc["/SwitchableOutput/0/Settings/StartupState"], 0, "Knoten meldet alle aus")
 
 section("Kanalnamen im Knoten (Op 8/9)")
 node._settings["name_0"] = "Alter Name lang"   # passt nicht (15 Byte)
@@ -974,6 +990,7 @@ hp = "/SwitchableOutput/hwtrip/"
 check("hwtrip" in svc.channel_paths_at_register, "Eintrag schon beim Registrieren da")
 eq(svc[hp + "State"], None, "kein State: nicht in der Schalteransicht")
 eq(svc[hp + "Settings/ValidTypes"], 0, "keine Typauswahl")
+eq(svc[hp + "Settings/Adjustable"], 0, "gui-v2: nicht einstellbar")
 node._apply_hw_trip(6000)
 eq(svc[hp + "Settings/FuseRating"], 6.0, "HW-Schwelle als Fuse rating")
 eq(svc.gui_write(hp + "Settings/FuseRating", 8), 1, "nur Anzeige")
