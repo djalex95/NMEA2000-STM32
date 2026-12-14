@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- HAL2 port: `n2k_hal2_tx_pending()` checks each TX buffer; HAL2 2.1.0 reports
+  `HAL_FDCAN_TX_BUFFER_ALL` as pending only when all buffers are pending, so
+  `n2k_hal2_cancel()` could report "nothing pending" too early.
 - ISO Request 59904 is accepted with 3..8 data bytes (padded requests), not only DLC 3.
 - Device/system instance via 126208 Command on 60928 (fields 3, 4, 8), applied
   after the ACK with a new address claim and persisted.

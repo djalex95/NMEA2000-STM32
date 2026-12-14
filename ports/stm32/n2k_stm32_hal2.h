@@ -10,6 +10,14 @@
 #include "stm32c5xx_hal_i2c.h"
 /** @brief n2k_callbacks::send for FDCAN (context = hal_fdcan_handle_t *). */
 bool n2k_hal2_send(void *fdcan_handle, const n2k_frame *);
+/**
+ * @brief True while any FDCAN TX buffer still holds a frame.
+ *
+ * Use this instead of HAL_FDCAN_GetTxBufferMessageStatus(.., HAL_FDCAN_TX_BUFFER_ALL):
+ * HAL2 2.1.0 reports PENDING there only if ALL buffers are pending, so one frame
+ * still waiting reads as "not pending" (e.g. lost reply before a reset).
+ */
+bool n2k_hal2_tx_pending(void *fdcan_handle);
 /** @brief n2k_callbacks::cancel_tx: aborts pending TX buffers; true once nothing is pending. */
 bool n2k_hal2_cancel(void *fdcan_handle);
 /** @brief Pull one valid classic extended data frame, discarding other frame types.

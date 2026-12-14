@@ -4,8 +4,15 @@
  */
 #include "n2k_stm32_hal2.h"
 #include <string.h>
+bool n2k_hal2_tx_pending(void *ctx) {
+    /* One buffer at a time: with HAL_FDCAN_TX_BUFFER_ALL, HAL2 2.1.0 tests (TXBRP & ALL) == ALL. */
+    static const uint32_t buffers[]={HAL_FDCAN_TX_BUFFER_0,HAL_FDCAN_TX_BUFFER_1,HAL_FDCAN_TX_BUFFER_2};
+    for(unsigned i=0;i<sizeof buffers/sizeof *buffers;i++)
+        if(HAL_FDCAN_GetTxBufferMessageStatus(ctx,buffers[i])==HAL_FDCAN_TX_BUFFER_PENDING) return true;
+    return false;
+}
 bool n2k_hal2_cancel(void *ctx) {
-    if(HAL_FDCAN_GetTxBufferMessageStatus(ctx,HAL_FDCAN_TX_BUFFER_ALL)==HAL_FDCAN_TX_BUFFER_NOT_PENDING) return true;
+    if(!n2k_hal2_tx_pending(ctx)) return true;
     (void)HAL_FDCAN_ReqAbortOfTxBuffer(ctx,HAL_FDCAN_TX_BUFFER_ALL);
     return false;
 }
