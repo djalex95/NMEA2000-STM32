@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Cerbo driver 1.8: curve and trip current on the standard paths that gui-v2 (1.3+)
+  shows on the output page: Settings/DimMode (0 on/off, 1 linear, 2 optical/CIE)
+  and Settings/FuseRating (A); replaces DimmingCurve/TripCurrent from 1.7.
 - Cerbo driver 1.7: channel configuration of the CAN LED Dimmer (0.2.x) over
   schema 1 ops 4..7 on PGN 126720 (addressed fast packet). Settings/Type
   (on/off or dimmer), Settings/DimmingCurve, Settings/TripCurrent per channel and

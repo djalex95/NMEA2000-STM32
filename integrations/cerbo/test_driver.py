@@ -892,8 +892,8 @@ gf = fp_sent(n2k.PGN_GROUP_FUNCTION)[-1]
 eq(gf[5], 2, "nur Kanal und State")
 eq(svc.gui_write("/SwitchableOutput/0/Dimming", 40), 2, "Dimmen eines Ein/Aus-Kanals abgelehnt")
 feed(d, n2k.PGN_LOAD_CONTROLLER, 14, bytes([255, 0, 0, 0, 0, 255, 0, 0]))
-eq(svc["/SwitchableOutput/0/Settings/DimmingCurve"], 0, "Kurve CIE aus dem Knoten")
-eq(svc["/SwitchableOutput/0/Settings/TripCurrent"], 3.0, "Ausloesestrom aus dem Knoten")
+eq(svc["/SwitchableOutput/0/Settings/DimMode"], 0, "DimMode aus (Ein/Aus) aus dem Knoten")
+eq(svc["/SwitchableOutput/0/Settings/FuseRating"], 3.0, "Ausloesestrom aus dem Knoten")
 eq(svc["/Settings/HardwareTripCurrent"], 6.0, "HW-Schwelle aus dem Knoten")
 feed_fast(n2k.PGN_PROPRIETARY_FAST, reply, 2)
 eq(len(node._cfg_pending), 1, "Antwort ohne passende Anfrage ignoriert")
@@ -905,11 +905,21 @@ setc = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
 eq((setc[3], setc[4], len(setc)), (5, 0, 11), "SET_CONFIG Kanal 0")
 eq(struct.unpack_from("<BHH", setc, 6), (drv.CFG_ENABLED, 500, 3000), "nur ON_OFF geloescht")
 # Ausloesestrom ueber der HW-Schwelle wird gar nicht erst gesendet
-eq(svc.gui_write("/SwitchableOutput/0/Settings/TripCurrent", 6.5), 2, "ueber HW-Schwelle abgelehnt")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/FuseRating", 6.5), 2, "ueber HW-Schwelle abgelehnt")
 d.iface.sock.sent = []
-eq(svc.gui_write("/SwitchableOutput/0/Settings/DimmingCurve", 1), 0, "Kurve linear")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/DimMode", 1), 0, "DimMode linear")
 setl = fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1]
-eq(setl[6] & drv.CFG_LINEAR, drv.CFG_LINEAR, "LINEAR gesetzt")
+eq(setl[6] & (drv.CFG_LINEAR | drv.CFG_ON_OFF), drv.CFG_LINEAR, "LINEAR gesetzt, ON_OFF geloescht")
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/Settings/DimMode", 2), 0, "DimMode optisch")
+eq(fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1][6] & (drv.CFG_LINEAR | drv.CFG_ON_OFF), 0, "CIE: beide Bits geloescht")
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/Settings/DimMode", 0), 0, "DimMode aus")
+eq(fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1][6] & drv.CFG_ON_OFF, drv.CFG_ON_OFF, "aus: ON_OFF gesetzt")
+eq(svc.gui_write("/SwitchableOutput/0/Settings/DimMode", 3), 2, "DimMode 3 abgelehnt")
+d.iface.sock.sent = []
+eq(svc.gui_write("/SwitchableOutput/0/Settings/FuseRating", 4), 0, "FuseRating 4 A")
+eq(struct.unpack_from("<H", fp_sent(n2k.PGN_PROPRIETARY_FAST)[-1], 9)[0], 4000, "4000 mA gesendet")
 # HW-Schwelle unter einem Kanalwert abgelehnt, sonst gesendet
 eq(svc.gui_write("/Settings/HardwareTripCurrent", 2.5), 2, "HW-Schwelle unter Kanalwert")
 d.iface.sock.sent = []

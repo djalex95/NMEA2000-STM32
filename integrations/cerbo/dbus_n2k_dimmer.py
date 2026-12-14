@@ -63,7 +63,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.7"
+VERSION = "1.8"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -95,6 +95,8 @@ CONFIG_POLL_SECONDS = 30.0 # Kanalkonfiguration nachfragen (Schema 1, Op 4/6)
 # docs/CAN_INTEGRATION.md der Firmware). Gleiche Bits wie BLE GET_CONFIG.
 CFG_ENABLED, CFG_BOOT_MAX, CFG_LINEAR, CFG_ON_OFF = 1, 2, 4, 8
 OP_GET_CONFIG, OP_SET_CONFIG, OP_GET_HW_TRIP, OP_SET_HW_TRIP = 4, 5, 6, 7
+DIM_MODE_OFF, DIM_MODE_LINEAR, DIM_MODE_OPTICAL = 0, 1, 2
+DIM_MODE_TEXT = {0: "Ein/Aus", 1: "linear", 2: "CIE 1931"}
 TRIP_MIN_MA, TRIP_MAX_MA, HW_TRIP_MIN_MA, HW_TRIP_MAX_MA = 500, 9500, 2500, 9500
 
 # Bevor der Dienst auf den D-Bus geht, hoeren wir erst so lange zu und
@@ -417,11 +419,14 @@ class DimmerNode(object):
         s.add_path(p + "Settings/ValidTypes",
                    (1 << OUTPUT_TYPE_TOGGLE) if self._is_relay(cid) else VALID_TYPES)
         # Nur bei Knoten mit Konfiguration ueber CAN (CAN LED Dimmer 0.2):
-        # Werte kommen aus dem Knoten, Schreiben geht in den Knoten.
-        s.add_path(p + "Settings/DimmingCurve", None, writeable=True,
-                   gettextcallback=lambda _p, v: {0: "CIE 1931", 1: "linear"}.get(v, "-"),
+        # Werte kommen aus dem Knoten, Schreiben geht in den Knoten. Beides
+        # sind Standardpfade, die gui-v2 (ab 1.3) auf der Kanalseite zeigt:
+        # DimMode 0 aus (Ein/Aus), 1 linear, 2 optisch (CIE 1931);
+        # FuseRating in A (gui-v2 zeigt nur ganze Ampere).
+        s.add_path(p + "Settings/DimMode", None, writeable=True,
+                   gettextcallback=lambda _p, v: DIM_MODE_TEXT.get(v, "-"),
                    onchangecallback=self._on_config_write)
-        s.add_path(p + "Settings/TripCurrent", None, writeable=True,
+        s.add_path(p + "Settings/FuseRating", None, writeable=True,
                    gettextcallback=lambda _p, v: "-" if v is None else "%.1f A" % v,
                    onchangecallback=self._on_config_write)
         s.add_path(p + "Settings/DimmingMin", 0)
@@ -715,10 +720,16 @@ class DimmerNode(object):
             return False
         flags, trip = cfg["flags"], cfg["trip"]
         try:
-            if path.endswith("/DimmingCurve"):
-                if int(value) not in (0, 1):
+            if path.endswith("/DimMode"):
+                mode = int(value)
+                if mode == DIM_MODE_OFF:
+                    flags |= CFG_ON_OFF  # LINEAR bleibt fuer spaeter gespeichert
+                elif mode == DIM_MODE_LINEAR:
+                    flags = (flags & ~CFG_ON_OFF) | CFG_LINEAR
+                elif mode == DIM_MODE_OPTICAL:
+                    flags &= ~(CFG_ON_OFF | CFG_LINEAR)
+                else:
                     return False
-                flags = flags | CFG_LINEAR if int(value) else flags & ~CFG_LINEAR
             else:
                 trip = int(round(float(value) * 10)) * 100
                 if not TRIP_MIN_MA <= trip <= min(TRIP_MAX_MA, cfg["hw"]):
@@ -764,8 +775,9 @@ class DimmerNode(object):
             self.channels[cid]["type"] = ctype
             if self.service[p + "Settings/Type"] != ctype:
                 self.service[p + "Settings/Type"] = ctype
-            self.service[p + "Settings/DimmingCurve"] = 1 if flags & CFG_LINEAR else 0
-            self.service[p + "Settings/TripCurrent"] = trip / 1000.0
+            self.service[p + "Settings/DimMode"] = DIM_MODE_OFF if flags & CFG_ON_OFF else \
+                DIM_MODE_LINEAR if flags & CFG_LINEAR else DIM_MODE_OPTICAL
+            self.service[p + "Settings/FuseRating"] = trip / 1000.0
         elif op >= OP_GET_HW_TRIP and len(payload) >= 9:
             self._apply_hw_trip(struct.unpack_from("<H", payload, 7)[0])
 

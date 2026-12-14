@@ -410,9 +410,12 @@ Ausloesestroeme. Der Treiber liest sie alle 30 s (Schema 1, Op 4 und 6 auf PGN
 126720) und schreibt Aenderungen aus dem GUI in den Knoten (Op 5 und 7):
 
 * `/SwitchableOutput/<cid>/Settings/Type`: 1 Ein/Aus, 2 Dimmer (Flag ON_OFF im Knoten).
-* `/SwitchableOutput/<cid>/Settings/DimmingCurve`: 0 CIE 1931, 1 linear.
-* `/SwitchableOutput/<cid>/Settings/TripCurrent`: Ausloesestrom in A (0,5 bis HW-Schwelle).
+* `/SwitchableOutput/<cid>/Settings/DimMode`: 0 Dimmen aus (Ein/Aus), 1 linear, 2 optisch (CIE 1931).
+  Standardpfad, gui-v2 ab 1.3 zeigt ihn auf der Kanalseite als "Dim mode".
+* `/SwitchableOutput/<cid>/Settings/FuseRating`: Ausloesestrom in A (0,5 bis HW-Schwelle).
+  Standardpfad, gui-v2 zeigt ihn als "Fuse rating", aber nur in ganzen Ampere.
 * `/Settings/HardwareTripCurrent`: gemeinsame Hardware-Schwelle in A (2,5–9,5).
+  Kein Standardpfad, das GUI zeigt ihn nicht (Node-RED, dbus-spy).
 
 Lehnt der Knoten ab, zeigt das GUI wieder seinen Wert. Ein/Aus-Kanaele werden nur
 mit State geschaltet (der Knoten gibt dann 100 % aus); Dimming wird abgelehnt.
