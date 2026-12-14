@@ -3,6 +3,7 @@
 ## Unreleased
 
 - ISO Request 59904 is accepted with 3..8 data bytes (padded requests), not only DLC 3.
+- `n2k_observe_fault()`: a faulted channel is reported as Error (2) in 127501.
 - `tools/n2k_check.py`: bench check of a node over python-can (e.g. PCAN-USB) with
   claim, product/configuration information, PGN list, heartbeat, 127500/127501 reports,
   126208/127502 commands, NAK, optional ON test, address conflict and Commanded Address.

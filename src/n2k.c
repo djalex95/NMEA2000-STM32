@@ -137,6 +137,12 @@ bool n2k_observe_output(n2k_node *n, uint8_t ch, bool on, uint8_t duty) {
     }
     return true;
 }
+bool n2k_observe_fault(n2k_node *n, uint8_t ch, bool fault) {
+    if(!n || ch>=n->identity.channels) return false;
+    uint32_t mask=fault ? n->fault_mask|(1u<<ch) : n->fault_mask&~(1u<<ch);
+    if(mask!=n->fault_mask) { n->fault_mask=mask; n->switch_pending=true; }
+    return true;
+}
 void n2k_restart_claim(n2k_node *n) {
     /* Transport restart: forget learned occupants, they are re-learned from claims. */
     if(n) { memset(n->occupied,0,sizeof n->occupied); start_claim(n,n->settings.address); }
@@ -218,7 +224,8 @@ static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
         m.len=8; m.priority=3; memset(m.data,255,8); m.data[0]=n->settings.bank_instance;
         for(unsigned ch=0;ch<n->identity.channels;ch++) {
             unsigned shift=(ch%4)*2; m.data[1+ch/4]&=(uint8_t)~(3u<<shift);
-            m.data[1+ch/4]|=(uint8_t)((n->on[ch]?1u:0u)<<shift);
+            unsigned value=(n->fault_mask&(1u<<ch)) ? 2u : n->on[ch] ? 1u : 0u; /* 2 = Error */
+            m.data[1+ch/4]|=(uint8_t)(value<<shift);
         }
         return n2k_send(n,&m);
     default: return false;

@@ -18,7 +18,7 @@ source. Directed incoming traffic for another node is discarded.
 | 126996 | TX | Product information on request |
 | 126998 | TX/RX via 126208 | Two installation descriptions; manufacturer text is read-only |
 | 127500 | TX / command target | Per-channel state and duty; initial/periodic/change reports |
-| 127501 | TX | Binary switch-bank state, on change and request |
+| 127501 | TX | Binary switch-bank state (Off/On, Error for a faulted channel), on change and request |
 | 127502 | RX | Binary switch-bank control for configured bank instance |
 | 65280 | TX | Optional application-provided current and voltage |
 | 61184 | TX/RX via callback | Addressed Proprietary A, single frame; handled by the application |

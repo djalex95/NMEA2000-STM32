@@ -282,9 +282,26 @@ static void test_protocol_only(void) {
     single(&plain,N2K_PGN_REQUEST,90,14,request,3,300); n2k_poll(&plain,300);
     CHECK(!lists_pgn(&pw,before,0,N2K_PGN_PROPRIETARY_FAST) && lists_pgn(&pw,before,0,N2K_PGN_LOAD));
 }
+/* Last 127501 frame on the wire: data byte 1 (channels 0..3), -1 if none. */
+static int switch_bits(const wire *w) {
+    int bits=-1;
+    for(unsigned j=0;j<w->count;j++) { n2k_message d; n2k_decode_id(w->frames[j].id,&d);
+        if(d.pgn==N2K_PGN_SWITCH_STATUS) bits=w->frames[j].data[1]; }
+    return bits;
+}
+static void test_fault(void) {
+    n2k_node n; wire w; init(&n,&w,7); ready(&n); n2k_poll(&n,260);
+    CHECK(n2k_set_output(&n,1,true,50)); w.count=0; n2k_poll(&n,270);
+    CHECK((switch_bits(&w)&15)==4); /* ch0 off, ch1 on */
+    w.count=0; CHECK(n2k_observe_fault(&n,0,true)); n2k_poll(&n,280);
+    CHECK((switch_bits(&w)&15)==(2|4)); /* ch0 Error, ch1 on */
+    w.count=0; CHECK(n2k_observe_fault(&n,0,true)); n2k_poll(&n,290); CHECK(switch_bits(&w)==-1); /* no change */
+    CHECK(n2k_observe_fault(&n,0,false)); n2k_poll(&n,300); CHECK((switch_bits(&w)&15)==4);
+    CHECK(!n2k_observe_fault(&n,n.identity.channels,true));
+}
 int main(void) {
     CHECK(n2k_can_id(127500,3,14,255)==0x0DF20C0Eu);
     CHECK(n2k_can_id(59904,6,14,33)==0x18EA210Eu);
-    test_claim(); test_multiple_nodes(); test_requests(); test_commands(); test_transport(); test_storage(); test_eeprom(); test_protocol_only();
+    test_claim(); test_multiple_nodes(); test_requests(); test_commands(); test_transport(); test_storage(); test_eeprom(); test_protocol_only(); test_fault();
     printf("PASS: %u checks; sizeof(n2k_node)=%zu\n",checks,sizeof(n2k_node)); return 0;
 }

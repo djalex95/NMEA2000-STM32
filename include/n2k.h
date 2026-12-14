@@ -133,6 +133,7 @@ typedef struct {
     bool on[N2K_CHANNELS];
     uint8_t duty[N2K_CHANNELS];
     uint32_t reports_pending;
+    uint32_t fault_mask; /* channels reported as Error (2) in 127501 */
     n2k_statistics stats;
 } n2k_node;
 
@@ -176,6 +177,15 @@ bool n2k_configure(n2k_node *, const n2k_settings *);
 bool n2k_set_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
 /** @brief Publishes observed hardware state without invoking the output callback. */
 bool n2k_observe_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
+/**
+ * @brief Marks a channel as faulted (or clears it).
+ *
+ * A faulted channel is reported as Error (2) in 127501 instead of Off/On; a change
+ * sends 127501 at once. 127500 is not affected. The fault itself (latching, reset)
+ * belongs to the application.
+ * @return false for an invalid channel.
+ */
+bool n2k_observe_fault(n2k_node *, uint8_t channel, bool fault);
 /** @brief Drops stale protocol traffic and reclaims the address after a transport restart (e.g. bus-off). */
 void n2k_restart_claim(n2k_node *);
 /** @brief Sends current (mA) and voltage (10 mV) of a channel on proprietary PGN 65280. */
