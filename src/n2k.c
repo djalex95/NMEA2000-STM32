@@ -145,7 +145,7 @@ bool n2k_observe_fault(n2k_node *n, uint8_t ch, bool fault) {
 }
 void n2k_restart_claim(n2k_node *n) {
     /* Transport restart: forget learned occupants, they are re-learned from claims. */
-    if(n) { memset(n->occupied,0,sizeof n->occupied); start_claim(n,n->settings.address); }
+    if(n) { n->instance_pending=false; memset(n->occupied,0,sizeof n->occupied); start_claim(n,n->settings.address); }
 }
 bool n2k_send_measurement(n2k_node *n, uint8_t ch, uint16_t ma, uint16_t cv) {
     if(ch>=n->identity.channels) return false;
@@ -284,6 +284,26 @@ static void group(n2k_node *n, const n2k_message *m) {
         }
         if(pos!=m->len) { ++n->stats.malformed; return; }
         if(okay) okay=n2k_configure(n,&next);
+    } else if(pgn==N2K_PGN_CLAIM) {
+        /* NAME fields 3 (device instance lower, 3 bit), 4 (upper, 5 bit) and
+         * 8 (system instance, 4 bit), one byte each, as MFDs and the GX send them. */
+        if(m->len!=6u+2u*count) { ++n->stats.malformed; return; }
+        uint8_t device=n->settings.device_instance, system=n->settings.system_instance; unsigned seen=0;
+        for(unsigned j=0;j<count;j++) {
+            uint8_t field=m->data[6+2*j], value=m->data[7+2*j];
+            unsigned bit=field==3 ? 1 : field==4 ? 2 : field==8 ? 4 : 0;
+            if(!bit || (seen&bit)) { errors[j]=1; okay=false; continue; }
+            seen|=bit;
+            if(field==3) { if(value>7) errors[j]=3; else device=(uint8_t)((device&~7u)|value); }
+            if(field==4) { if(value>31) errors[j]=3; else device=(uint8_t)((device&7u)|(uint8_t)(value<<3)); }
+            if(field==8) { if(value>15) errors[j]=3; else system=value; }
+            if(errors[j]) okay=false;
+        }
+        if(okay && (device!=n->settings.device_instance || system!=n->settings.system_instance)) {
+            /* The new NAME restarts the claim, which drops queued frames: send the ACK first. */
+            n->instance_pending=true; n->instance_time=n->now;
+            n->instance_device=device; n->instance_system=system;
+        }
     } else { gf_ack(n,m->src,pgn,1,0,NULL); return; }
     if(!okay) for(unsigned j=0;j<count;j++) if(!errors[j]) errors[j]=2;
     gf_ack(n,m->src,pgn,0,count,errors);
@@ -438,5 +458,11 @@ void n2k_poll(n2k_node *n, uint32_t now) {
     if(n->switch_pending && respond(n,N2K_PGN_SWITCH_STATUS,N2K_GLOBAL)) n->switch_pending=false;
     while(n->tx_count && n->callbacks.send(n->callbacks.context,&n->tx[n->tx_head])) {
         n->tx_head=(uint16_t)((n->tx_head+1)%N2K_TX_FRAMES); --n->tx_count;
+    }
+    /* Remote instance change: once the ACK left the queue and had 50 ms on the bus. */
+    if(n->instance_pending && n->tx_count==0 && (uint32_t)(now-n->instance_time)>=50) {
+        n2k_settings next=n->settings;
+        next.device_instance=n->instance_device; next.system_instance=n->instance_system;
+        n->instance_pending=false; (void)n2k_configure(n,&next);
     }
 }

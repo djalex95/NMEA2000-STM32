@@ -3,6 +3,8 @@
 ## Unreleased
 
 - ISO Request 59904 is accepted with 3..8 data bytes (padded requests), not only DLC 3.
+- Device/system instance via 126208 Command on 60928 (fields 3, 4, 8), applied
+  after the ACK with a new address claim and persisted.
 - `n2k_observe_fault()`: a faulted channel is reported as Error (2) in 127501.
 - `tools/n2k_check.py`: bench check of a node over python-can (e.g. PCAN-USB) with
   claim, product/configuration information, PGN list, heartbeat, 127500/127501 reports,

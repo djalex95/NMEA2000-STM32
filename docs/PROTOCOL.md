@@ -12,7 +12,7 @@ source. Directed incoming traffic for another node is discarded.
 | 60928 | TX/RX | NAME arbitration, conflict/reclaim, cannot claim |
 | 60416 / 60160 | RX | ISO-TP BAM for 9-byte Commanded Address only |
 | 65240 | RX | Match full NAME, validate address 0..251, claim new address |
-| 126208 | TX/RX | One-shot requests without selection, selected commands, ACK |
+| 126208 | TX/RX | One-shot requests without selection, selected commands (127500, 126998, 60928 instances), ACK |
 | 126464 | TX | Actual TX/RX PGN lists on request |
 | 126993 | TX | Configured periodic heartbeat and request response |
 | 126996 | TX | Product information on request |
@@ -54,10 +54,17 @@ whole change. Empty descriptions are allowed. UTF-16 and arbitrary Group Functio
 read/write variants are not supported. Interval/priority changes are not silently
 accepted. Unsupported functions receive an error rather than a success ACK.
 
+Device and system instance can be set remotely with PGN 126208 Function Code 1
+targeting 60928 (as MFDs and the GX device list do): field 3 device instance lower
+(0..7), field 4 device instance upper (0..31), field 8 system instance (0..15), one
+byte each. Other NAME fields are rejected (parameter error 1), values out of range
+with error 3; nothing is applied then. The ACK is sent first; 50 ms after it left the
+queue the node changes its NAME, claims its address again and marks the settings
+dirty for persistence.
+
 For address changes, use Commanded Address over global BAM or `n2k_set_address`.
-An address command is not persisted until the new claim succeeds. Device/system/
-bank instances are currently firmware-configurable through `n2k_configure` and
-persisted; a remote instance-setting protocol is deferred.
+An address command is not persisted until the new claim succeeds. The bank instance
+is firmware-configurable through `n2k_configure` and persisted.
 
 ## Measurement message 65280
 
@@ -78,7 +85,7 @@ number 2042; it is not an allocation provided by this project.
 
 - Lighting Zone 130561 and related Lighting PGNs require verified field layouts.
 - General ISO-TP RTS/CTS and BAM beyond Commanded Address are not implemented.
-- No full Group Function implementation or remote device-instance writes yet.
+- No full Group Function implementation (Read/Write fields, remote bank instance).
 - Manufacturer provisioning, product LEN and certification metadata need board
   product configuration. Initial reports use unavailable values for the latter.
 - Link recovery, random/backoff behavior under exceptional bus conditions and

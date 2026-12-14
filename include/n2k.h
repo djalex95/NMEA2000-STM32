@@ -134,6 +134,10 @@ typedef struct {
     uint8_t duty[N2K_CHANNELS];
     uint32_t reports_pending;
     uint32_t fault_mask; /* channels reported as Error (2) in 127501 */
+    /* Instance change by 126208 Command on 60928: applied after its ACK has been sent. */
+    bool instance_pending;
+    uint32_t instance_time;
+    uint8_t instance_device, instance_system;
     n2k_statistics stats;
 } n2k_node;
 

@@ -299,9 +299,36 @@ static void test_fault(void) {
     CHECK(n2k_observe_fault(&n,0,false)); n2k_poll(&n,300); CHECK((switch_bits(&w)&15)==4);
     CHECK(!n2k_observe_fault(&n,n.identity.channels,true));
 }
+/* 126208 Command on 60928 (instances); returns the parameter error nibbles of the ACK, or -1. */
+static int instance_cmd(n2k_node *n, wire *w, const uint8_t *pairs, uint8_t count, uint32_t now) {
+    uint8_t p[6+16]={1,0,0,0,0xF8,0}; little(p+1,N2K_PGN_CLAIM,3); p[5]=count; memcpy(p+6,pairs,2u*count);
+    w->count=0; fp(n,N2K_PGN_GROUP,90,n->address,p,6u+2u*count,1,now); n2k_poll(n,now);
+    for(unsigned j=0;j<w->count;j++) { n2k_message d; n2k_decode_id(w->frames[j].id,&d);
+        /* Fast packet: frame 0 = idx, len, FC 2, PGN, PGN error, count; frame 1 = idx, nibbles. */
+        if(d.pgn==N2K_PGN_GROUP && d.dst==90 && (w->frames[j].data[0]&31)==0 && w->frames[j].data[2]==2 &&
+           j+1<w->count && w->frames[j].data[6]==0)
+            return w->frames[j+1].data[1] | w->frames[j+1].data[2]<<8; }
+    return -1;
+}
+static void test_instance(void) {
+    n2k_node n; wire w; init(&n,&w,9); ready(&n); n2k_settings_saved(&n,n.revision);
+    uint64_t before=n.name;
+    uint8_t set[]={3,5,4,2,8,7}; CHECK(instance_cmd(&n,&w,set,3,300)==0xF000);   /* ACK first, all OK */
+    CHECK(n.name==before && n.instance_pending);
+    n2k_poll(&n,320); CHECK(n.name==before);                                /* not before 50 ms */
+    n2k_poll(&n,350); CHECK(n.settings.device_instance==(5|2<<3) && n.settings.system_instance==7);
+    CHECK(n.name!=before && ((n.name>>32)&255)==(5|2<<3) && ((n.name>>56)&15)==7);
+    CHECK(n.state==N2K_CLAIM_PENDING && n.settings_dirty);                  /* new NAME claimed, stored */
+    n2k_poll(&n,360); n2k_poll(&n,610); CHECK(n.state==N2K_READY && n.address==14);
+    uint64_t name=n.name;
+    uint8_t bad[]={3,8}; CHECK(instance_cmd(&n,&w,bad,1,700)==0xFFF3); n2k_poll(&n,800);
+    CHECK(n.name==name && !n.instance_pending);                             /* out of range: no change */
+    uint8_t unknown[]={3,1,5,1}; CHECK(instance_cmd(&n,&w,unknown,2,900)==0xFF12); n2k_poll(&n,1000);
+    CHECK(n.name==name);                                                    /* unsupported field: nothing applied */
+}
 int main(void) {
     CHECK(n2k_can_id(127500,3,14,255)==0x0DF20C0Eu);
     CHECK(n2k_can_id(59904,6,14,33)==0x18EA210Eu);
-    test_claim(); test_multiple_nodes(); test_requests(); test_commands(); test_transport(); test_storage(); test_eeprom(); test_protocol_only(); test_fault();
+    test_claim(); test_multiple_nodes(); test_requests(); test_commands(); test_transport(); test_storage(); test_eeprom(); test_protocol_only(); test_fault(); test_instance();
     printf("PASS: %u checks; sizeof(n2k_node)=%zu\n",checks,sizeof(n2k_node)); return 0;
 }

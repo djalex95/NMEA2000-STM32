@@ -11,7 +11,9 @@ the exit code is 1 if any check failed.
   received 65280 measurements.
   Optional: --switch-on (ON with a low duty, then OFF again; a locked output stage
   must refuse), --conflict (takes the node's address with a lower NAME, the node must
-  move; then Commanded Address 65240 moves it back).
+  move; then Commanded Address 65240 moves it back), --instance (126208 Command on
+  60928 changes the device instance, the node must claim with the new NAME; then the
+  old instance is restored).
 
 Real bus (python-can, e.g. PEAK PCAN-USB):
   python n2k_check.py --interface pcan --channel PCAN_USBBUS1
@@ -304,6 +306,8 @@ class Tester(object):
             self.check_switch_on(args.channel - 1)
         if args.conflict:
             self.check_conflict()
+        if args.instance:
+            self.check_instance()
         n = self.counts[n2k.PGN_LOAD_MEASUREMENT]
         self.result("INFO", "measurements 65280", "%d received" % n if n else "none received")
         self.result("INFO", "heartbeat 126993 periodic",
@@ -453,6 +457,32 @@ class Tester(object):
                     "back at %d" % old if msg else "node not at %d" % old)
         if msg:
             self.dut = old
+        list(self.messages(0.3))  # claim wait of 250 ms before the node answers again
+
+    def instance_command(self, lower):
+        """126208 Command on 60928, field 3 (device instance lower); returns the ACK or None."""
+        payload = bytes([1]) + struct.pack("<I", n2k.PGN_ISO_ADDRESS_CLAIM)[:3] + bytes([0xF8, 1, 3, lower])
+        self.send(n2k.PGN_GROUP_FUNCTION, payload, dst=self.dut, prio=3)
+        return self.wait(1.0, self.ack_for(n2k.PGN_ISO_ADDRESS_CLAIM))
+
+    def check_instance(self):
+        old_lower = (self.dut_name >> 32) & 7
+        for lower, label in (((old_lower + 1) & 7, "device instance by 126208"),
+                             (old_lower, "device instance restored")):
+            ack = self.instance_command(lower)
+            if not ack:
+                self.result("FAIL", label, "no ACK")
+                return
+            err, params = self.ack_errors(ack)
+            msg = self.wait(1.5, lambda m: m.pgn == n2k.PGN_ISO_ADDRESS_CLAIM and m.src == self.dut
+                            and len(m.data) >= 8 and (struct.unpack_from("<Q", m.data)[0] >> 32) & 7 == lower)
+            ok = err == 0 and not any(params) and msg is not None
+            if msg:
+                self.dut_name = struct.unpack_from("<Q", msg.data)[0]
+            self.result("PASS" if ok else "FAIL", label,
+                        "lower %d, ACK %d %s, %s" % (lower, err, params,
+                                                    "new NAME %016X" % self.dut_name if msg else "no new claim"))
+            list(self.messages(0.3))  # node reaches READY again
 
     def summary(self):
         failed = [r for r in self.results if r[0] == "FAIL"]
@@ -471,6 +501,7 @@ def main():
     ap.add_argument("--ch", dest="channel", type=int, default=1, help="channel for commands, 1..n (default 1)")
     ap.add_argument("--switch-on", action="store_true", help="also try ON with 10%% duty, then OFF")
     ap.add_argument("--conflict", action="store_true", help="address conflict and Commanded Address test")
+    ap.add_argument("--instance", action="store_true", help="change the device instance by CAN and restore it")
     ap.add_argument("--long", action="store_true", help="wait up to 65 s for the periodic heartbeat")
     ap.add_argument("-v", "--verbose", action="store_true", help="print every received message")
     args = ap.parse_args()
