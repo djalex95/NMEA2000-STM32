@@ -411,7 +411,9 @@ Ausloesestroeme. Der Treiber liest sie alle 30 s (Schema 1, Op 4 und 6 auf PGN
 
 * `/SwitchableOutput/<cid>/Settings/Type`: 1 Ein/Aus, 2 Dimmer (Flag ON_OFF im Knoten).
 * `/SwitchableOutput/<cid>/Settings/DimMode`: 0 Dimmen aus (Ein/Aus), 1 linear, 2 optisch (CIE 1931).
-  Standardpfad, gui-v2 ab 1.3 zeigt ihn auf der Kanalseite als "Dim mode".
+  Standardpfad, gui-v2 ab 1.3 zeigt ihn auf der Kanalseite als "Dim mode". Er ist
+  die einzige Auswahl: Type folgt daraus (0 -> Toggle, sonst Dimmable), ValidTypes
+  enthaelt nur diesen Typ, das GUI zeigt den Typ deshalb nur als Text.
 * `/SwitchableOutput/<cid>/Settings/FuseRating`: Ausloesestrom in A (0,5 bis HW-Schwelle).
   Standardpfad, gui-v2 zeigt ihn als "Fuse rating", aber nur in ganzen Ampere.
 * `/Settings/HardwareTripCurrent`: gemeinsame Hardware-Schwelle in A (2,5–9,5).

@@ -63,7 +63,7 @@ import n2k_can as n2k                                   # noqa: E402
 
 log = logging.getLogger("dbus-n2k-dimmer")
 
-VERSION = "1.9"
+VERSION = "1.10"
 
 # 0xC069 ist die Product ID, die Venus OS fuer virtuelle Switch-Geraete
 # benutzt (Node-RED virtual device table). Fuer einen Fremdtreiber ohne
@@ -795,6 +795,10 @@ class DimmerNode(object):
             self.channels[cid]["type"] = ctype
             if self.service[p + "Settings/Type"] != ctype:
                 self.service[p + "Settings/Type"] = ctype
+            # Ein Feld statt zwei: DimMode waehlt Ein/Aus, linear oder CIE,
+            # Type folgt daraus. Mit nur einem gueltigen Typ zeigt gui-v2 den
+            # Typ als Text und bietet keine Auswahl an.
+            self.service[p + "Settings/ValidTypes"] = 1 << ctype
             self.service[p + "Settings/DimMode"] = DIM_MODE_OFF if flags & CFG_ON_OFF else \
                 DIM_MODE_LINEAR if flags & CFG_LINEAR else DIM_MODE_OPTICAL
             self.service[p + "Settings/FuseRating"] = trip / 1000.0

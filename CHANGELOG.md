@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Cerbo driver 1.10: DimMode is the only choice on the channel page; Type follows
+  it and ValidTypes holds just that type, so gui-v2 shows Type as text.
 - Cerbo driver 1.9: hardware trip current as an extra entry "HW-Schwelle (alle
   Kanaele)" (/SwitchableOutput/hwtrip, no State, ValidTypes 0) with Settings/FuseRating,
   so it is set in the device settings next to the channels; current texts no
