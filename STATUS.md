@@ -2,6 +2,11 @@
 
 Stand: 09.12.2026. Funktionsumfang in der `README.md`, Änderungen im `CHANGELOG.md`.
 
+## Sendepuffer bei CAN-Ausfall · feature/tx-backpressure
+
+- Automatische Heartbeats, Kanalwerte und Schaltzustände werden beim Senden aus dem aktuellen Zustand gebildet. PGN 65280 hält je Kanal nur die jüngste Messung. Explizite Nachrichten und Antworten behalten die FIFO-Reihenfolge. Nach Ablehnung durch den Treiber erneuter Versuch im nächsten Millisekundentick. Bereits vom CAN-Controller angenommene Frames sind davon ausgenommen.
+- Vier Bibliothekstests inklusive Cerbo und 14 Dimmer-Hosttests bestanden. Simulation über 600 Zeitpunkte mit je 20 Poll-Aufrufen, anschließend aktueller Status, Messwert und Fehlerbit. Echte FIFO-Überläufe bleiben in tx_full sichtbar. Test für Ticküberlauf und Adressneustart. Alle Nutzer mit dem neuen n2k_node neu bauen.
+
 ## Stand 14.12.2026 – Branch `nmea-dev` (lokal, nicht gepusht)
 
 - Bibliothek: Prüfskript `tools/n2k_check.py` (PCAN) und Simulator `tests/n2k_sim.c`; ausgelöste Kanäle als Error in 127501; Geräte- und Systeminstanz per 126208 auf 60928; 126996 mit 0xFF aufgefüllt und LEN aus der Identität; HAL2-Port prüft jeden TX-Puffer. Am echten Bus mit dem LED-Dimmer-Prototyp und einem Cerbo-Testplatz (Venus OS v3.85) geprüft.

@@ -49,6 +49,7 @@ static void start_claim(n2k_node *n, uint8_t address) {
     n->cancel_pending=true;
     /* No queued application frame may escape under a superseded address. */
     n->tx_count=0; n->tx_head=0;
+    n->measurements_pending=0; n->tx_blocked=false;
     memset(n->rx,0,sizeof n->rx); memset(n->bam,0,sizeof n->bam);
 }
 bool n2k_init(n2k_node *n, const n2k_identity *i, const n2k_settings *s,
@@ -114,11 +115,19 @@ static bool claim(n2k_node *n) {
 static n2k_message message(uint32_t pgn, uint8_t dst, uint16_t len) {
     n2k_message m; memset(&m,0,sizeof m); m.pgn=pgn; m.dst=dst; m.priority=6; m.len=len; return m;
 }
+/* Automatic single-frame reports stay pending as state until accepted by
+ * the driver. Explicit requests still go through the ordered message FIFO. */
+static bool publish(n2k_node *n, const n2k_message *m) {
+    n2k_frame f={0};
+    f.id=n2k_can_id(m->pgn,m->priority,n->address,N2K_GLOBAL);
+    f.dlc=8; memcpy(f.data,m->data,8);
+    return n->callbacks.send(n->callbacks.context,&f);
+}
 static bool load_report(n2k_node *n, uint8_t ch) {
     n2k_message m=message(N2K_PGN_LOAD,N2K_GLOBAL,8); m.priority=3;
     m.data[0]=255; m.data[1]=ch; m.data[2]=n->on[ch] ? 2 : 0;
     m.data[5]=(n->identity.dimmable_mask&(1u<<ch)) ? n->duty[ch] : 255;
-    return n2k_send(n,&m);
+    return publish(n,&m);
 }
 bool n2k_set_output(n2k_node *n, uint8_t ch, bool on, uint8_t duty) {
     if(ch>=n->identity.channels || duty>100 ||
@@ -148,11 +157,16 @@ void n2k_restart_claim(n2k_node *n) {
     if(n) { n->instance_pending=false; memset(n->occupied,0,sizeof n->occupied); start_claim(n,n->settings.address); }
 }
 bool n2k_send_measurement(n2k_node *n, uint8_t ch, uint16_t ma, uint16_t cv) {
-    if(ch>=n->identity.channels) return false;
+    if(n->state!=N2K_READY || ch>=n->identity.channels) return false;
+    n->milliamps[ch]=ma; n->centivolts[ch]=cv;
+    n->measurements_pending|=1u<<ch;
+    return true;
+}
+static bool measurement_report(n2k_node *n, uint8_t ch) {
     n2k_message m=message(N2K_PGN_MEASUREMENT,N2K_GLOBAL,8);
     put(m.data,n->identity.manufacturer|0x1800u|((uint16_t)n->identity.industry<<13),2);
-    m.data[2]=ch; put(m.data+3,ma,2); put(m.data+5,cv,2); m.data[7]=255;
-    return n2k_send(n,&m);
+    m.data[2]=ch; put(m.data+3,n->milliamps[ch],2); put(m.data+5,n->centivolts[ch],2); m.data[7]=255;
+    return publish(n,&m);
 }
 static void ack(n2k_node *n, uint8_t dst, uint32_t pgn, uint8_t control) {
     n2k_message m=message(N2K_PGN_ACK,dst,8); memset(m.data,255,8);
@@ -189,14 +203,14 @@ static void fixed_text(uint8_t *out, const char *text) {
     size_t i=0; for(; i<32 && text[i]; i++) out[i]=(uint8_t)text[i];
     for(; i<32; i++) out[i]=0xFF;
 }
-static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
+static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst, bool automatic) {
     n2k_message m=message(pgn,dst,0);
     switch(pgn) {
     case N2K_PGN_CLAIM: return claim(n);
     case N2K_PGN_HEARTBEAT:
         m.len=8; m.priority=7; memset(m.data,255,8);
         put(m.data,n->identity.heartbeat_ms/10,2); m.data[2]=n->heartbeat_sequence;
-        if(!n2k_send(n,&m)) return false;
+        if(!(automatic ? publish(n,&m) : n2k_send(n,&m))) return false;
         n->heartbeat_time=n->now; n->heartbeat_sequence=(uint8_t)((n->heartbeat_sequence+1)%253);
         return true;
     case N2K_PGN_PRODUCT:
@@ -234,7 +248,7 @@ static bool respond(n2k_node *n, uint32_t pgn, uint8_t dst) {
             unsigned value=(n->fault_mask&(1u<<ch)) ? 2u : n->on[ch] ? 1u : 0u; /* 2 = Error */
             m.data[1+ch/4]|=(uint8_t)(value<<shift);
         }
-        return n2k_send(n,&m);
+        return automatic ? publish(n,&m) : n2k_send(n,&m);
     default: return false;
     }
 }
@@ -248,7 +262,7 @@ static void group(n2k_node *n, const n2k_message *m) {
         /* One-shot requests only; interval changes/selection are not implemented. */
         if((get24(m->data+4)!=0xFFFFFFu || m->data[7]!=255) &&
            (get24(m->data+4)!=0 || m->data[7]!=0)) { gf_ack(n,m->src,pgn,0x10,0,NULL); return; }
-        if(!respond(n,pgn,m->src)) gf_ack(n,m->src,pgn,1,0,NULL);
+        if(!respond(n,pgn,m->src,false)) gf_ack(n,m->src,pgn,1,0,NULL);
         return;
     }
     if(m->data[0]==2) return; /* ACK is not a request */
@@ -348,7 +362,7 @@ static void dispatch(n2k_node *n, const n2k_message *m) {
         if(m->len<3) { ++n->stats.malformed; return; }
         uint32_t pgn=get24(m->data);
         if(pgn==N2K_PGN_CLAIM) { n->claim_sent=false; return; }
-        if(n->state==N2K_READY && !respond(n,pgn,m->src) && m->dst!=N2K_GLOBAL)
+        if(n->state==N2K_READY && !respond(n,pgn,m->src,false) && m->dst!=N2K_GLOBAL)
             ack(n,m->src,pgn,1);
         return;
     }
@@ -452,18 +466,15 @@ void n2k_poll(n2k_node *n, uint32_t now) {
         if(n->revision==0) dirty(n);
     }
     if(n->state!=N2K_READY) return;
-    if(n->identity.heartbeat_ms && (uint32_t)(now-n->heartbeat_time)>=n->identity.heartbeat_ms) {
-        (void)respond(n,N2K_PGN_HEARTBEAT,N2K_GLOBAL);
-    }
     if(n->identity.report_ms && (uint32_t)(now-n->report_time)>=n->identity.report_ms) {
         n->reports_pending|=channel_mask(n); n->report_time=now;
     }
-    for(unsigned ch=0;ch<n->identity.channels;ch++) if(n->reports_pending&(1u<<ch)) {
-        if(!load_report(n,(uint8_t)ch)) break;
-        n->reports_pending&=~(1u<<ch);
-    }
-    if(n->switch_pending && respond(n,N2K_PGN_SWITCH_STATUS,N2K_GLOBAL)) n->switch_pending=false;
-    while(n->tx_count && n->callbacks.send(n->callbacks.context,&n->tx[n->tx_head])) {
+    /* A busy driver is retried on the next millisecond, including tick wrap.
+     * Drain replies and complete fast packets before publishing live values. */
+    if(n->tx_blocked && now==n->blocked_at) return;
+    n->tx_blocked=false;
+    while(n->tx_count) {
+        if(!n->callbacks.send(n->callbacks.context,&n->tx[n->tx_head])) goto busy;
         n->tx_head=(uint16_t)((n->tx_head+1)%N2K_TX_FRAMES); --n->tx_count;
     }
     /* Remote instance change: once the ACK left the queue and had 50 ms on the bus. */
@@ -472,4 +483,26 @@ void n2k_poll(n2k_node *n, uint32_t now) {
         next.device_instance=n->instance_device; next.system_instance=n->instance_system;
         n->instance_pending=false; (void)n2k_configure(n,&next);
     }
+    if(n->state!=N2K_READY) return;
+    if(n->identity.heartbeat_ms && (uint32_t)(now-n->heartbeat_time)>=n->identity.heartbeat_ms)
+        if(!respond(n,N2K_PGN_HEARTBEAT,N2K_GLOBAL,true)) goto busy;
+    if(n->switch_pending) {
+        if(!respond(n,N2K_PGN_SWITCH_STATUS,N2K_GLOBAL,true)) goto busy;
+        n->switch_pending=false;
+    }
+    for(unsigned ch=0;ch<n->identity.channels;ch++) {
+        uint32_t bit=1u<<ch;
+        if(n->reports_pending&bit) {
+            if(!load_report(n,(uint8_t)ch)) goto busy;
+            n->reports_pending&=~bit;
+        }
+        if(n->measurements_pending&bit) {
+            if(!measurement_report(n,(uint8_t)ch)) goto busy;
+            n->measurements_pending&=~bit;
+        }
+    }
+    return;
+busy:
+    n->tx_blocked=true;
+    n->blocked_at=now;
 }

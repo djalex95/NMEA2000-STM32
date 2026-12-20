@@ -135,7 +135,10 @@ typedef struct {
     n2k_reassembly rx[N2K_RX_SESSIONS], bam[N2K_RX_SESSIONS];
     bool on[N2K_CHANNELS];
     uint8_t duty[N2K_CHANNELS];
-    uint32_t reports_pending;
+    uint32_t reports_pending, measurements_pending;
+    uint16_t milliamps[N2K_CHANNELS], centivolts[N2K_CHANNELS];
+    uint32_t blocked_at;
+    bool tx_blocked;
     uint32_t fault_mask; /* channels reported as Error (2) in 127501 */
     /* Instance change by 126208 Command on 60928: applied after its ACK has been sent. */
     bool instance_pending;
@@ -195,7 +198,7 @@ bool n2k_observe_output(n2k_node *, uint8_t channel, bool on, uint8_t duty);
 bool n2k_observe_fault(n2k_node *, uint8_t channel, bool fault);
 /** @brief Drops stale protocol traffic and reclaims the address after a transport restart (e.g. bus-off). */
 void n2k_restart_claim(n2k_node *);
-/** @brief Sends current (mA) and voltage (10 mV) of a channel on proprietary PGN 65280. */
+/** @brief Schedules PGN 65280. Only the latest unsent mA and 10 mV sample per channel is kept. */
 bool n2k_send_measurement(n2k_node *, uint8_t channel, uint16_t milliamps,
                          uint16_t centivolts);
 /** @brief Confirms that settings with @p revision were stored; clears the dirty flag if still current. */

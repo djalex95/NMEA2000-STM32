@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Keep periodic reports and latest per-channel measurements out of the reply FIFO.
+  Retry a blocked driver on the next millisecond tick. Rebuild consumers because
+  n2k_node grew. Frames already accepted by the CAN controller are unaffected.
+
 - Cerbo driver moved to its own repository djalex95/dbus-n2k-dimmer (history
   kept, SetupHelper package format, installer venuspkg). `integrations/cerbo`
   holds only a pointer. The codec stays as `tools/n2k_can.py`, its test is

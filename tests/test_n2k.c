@@ -6,10 +6,10 @@
 #include <string.h>
 static unsigned checks;
 #define CHECK(x) do { ++checks; if(!(x)) { fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#x); exit(1); } } while(0)
-typedef struct { n2k_frame frames[2048]; unsigned count, outputs; bool blocked, reject, cancel_blocked; } wire;
+typedef struct { n2k_frame frames[2048]; unsigned count, outputs, attempts; bool blocked, reject, cancel_blocked; } wire;
 static bool cancel_tx(void *ctx) { return !((wire *)ctx)->cancel_blocked; }
 static bool send_frame(void *ctx, const n2k_frame *f) {
-    wire *w=ctx; if(w->blocked) return false;
+    wire *w=ctx; ++w->attempts; if(w->blocked) return false;
     CHECK(w->count<2048); w->frames[w->count++]=*f; return true;
 }
 static bool output(void *ctx, uint8_t ch, bool on, uint8_t duty) {
@@ -331,7 +331,44 @@ static void test_instance(void) {
     uint8_t unknown[]={3,1,5,1}; CHECK(instance_cmd(&n,&w,unknown,2,900)==0xFF12); n2k_poll(&n,1000);
     CHECK(n.name==name);                                                    /* unsupported field: nothing applied */
 }
+static void test_backpressure(void) {
+    n2k_node n; wire w; init(&n,&w,20); ready(&n);
+    w.count=w.attempts=0; w.blocked=true;
+    uint8_t seq=n.heartbeat_sequence;
+    for(unsigned i=0;i<600;i++) {
+        CHECK(n2k_observe_output(&n,1,(i&1)!=0,37));
+        CHECK(n2k_send_measurement(&n,1,(uint16_t)i,1200));
+        for(unsigned j=0;j<20;j++) n2k_poll(&n,1250+i*1000);
+    }
+    CHECK(w.attempts==600 && !w.count && !n.tx_count && !n.stats.tx_full);
+    CHECK(n.heartbeat_sequence==seq && n.measurements_pending==2);
+    CHECK(n2k_observe_fault(&n,2,true));
+    w.blocked=false; n2k_poll(&n,601250);
+    CHECK(w.count==6 && !n.measurements_pending && !n.reports_pending && !n.switch_pending);
+    CHECK(w.frames[0].data[2]==seq && n.heartbeat_sequence==seq+1);
+    CHECK(w.frames[1].id==n2k_can_id(N2K_PGN_SWITCH_STATUS,3,14,255));
+    CHECK(w.frames[1].data[1]==0xe4); /* off, on, fault, unused */
+    CHECK(w.frames[3].data[1]==1 && w.frames[3].data[2]==2 && w.frames[3].data[5]==37);
+    CHECK(w.frames[4].id==n2k_can_id(N2K_PGN_MEASUREMENT,6,14,255));
+    CHECK(w.frames[4].data[3]==(599&255) && w.frames[4].data[4]==(599>>8));
+    n2k_poll(&n,601251); CHECK(w.count==6);
+
+    /* A real FIFO overflow remains visible. Replies precede periodic traffic. */
+    n2k_message m={0}; m.pgn=N2K_PGN_ACK; m.dst=91; m.len=8;
+    for(unsigned i=0;i<N2K_TX_FRAMES;i++) { m.data[0]=(uint8_t)i; CHECK(n2k_send(&n,&m)); }
+    CHECK(!n2k_send(&n,&m) && n.stats.tx_full==1);
+    w.count=0; w.blocked=true;
+    n2k_poll(&n,UINT32_MAX); n2k_poll(&n,UINT32_MAX);
+    CHECK(n.stats.tx_full==1 && n.tx_count==N2K_TX_FRAMES);
+    w.blocked=false; n2k_poll(&n,0);
+    CHECK(!n.tx_count && w.count>=N2K_TX_FRAMES && n.stats.tx_full==1);
+    for(unsigned i=0;i<N2K_TX_FRAMES;i++) CHECK(w.frames[i].data[0]==i);
+    CHECK(n2k_send_measurement(&n,0,500,1300));
+    n2k_restart_claim(&n);
+    CHECK(!n.measurements_pending && !n.tx_blocked && !n2k_send_measurement(&n,0,1,1));
+}
 int main(void) {
+    test_backpressure();
     CHECK(n2k_can_id(127500,3,14,255)==0x0DF20C0Eu);
     CHECK(n2k_can_id(59904,6,14,33)==0x18EA210Eu);
     test_claim(); test_multiple_nodes(); test_requests(); test_commands(); test_transport(); test_storage(); test_eeprom(); test_protocol_only(); test_fault(); test_instance();
