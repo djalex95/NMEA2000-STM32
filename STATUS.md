@@ -1,6 +1,8 @@
 # Arbeitsstand NMEA2000-STM32
 
-Stand: 09.12.2026. Funktionsumfang in der `README.md`, Änderungen im `CHANGELOG.md`.
+Stand 20.12.2026. Funktionsumfang in der `README.md`, Änderungen im `CHANGELOG.md`.
+
+Der veröffentlichte Commit f7cd7b1 ist in CAN Relay 0.1.6 und LED Dimmer 0.2.7 für Rev. 0.5 fest referenziert. GitHub-Tests für den Commit erfolgreich. Der separate GX-Treiber wurde als dbus-n2k-dimmer v1.15 veröffentlicht.
 
 ## Sendepuffer bei CAN-Ausfall · feature/tx-backpressure
 
